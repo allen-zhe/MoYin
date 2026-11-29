@@ -259,7 +259,10 @@ function startWatcher(dir) {
       const ext = path.extname(filePath).toLowerCase();
       if (!SUPPORTED_EXT.has(ext)) return;
       try {
+        const stat = await fs.promises.stat(filePath);
+        if (!isNewWatchFile(filePath, stat.mtimeMs)) return;
         const info = await statFile(filePath);
+        markWatchFile(filePath, stat.mtimeMs);
         lastWatcherFiles.push(info);
         if (lastWatcherFiles.length > 80) lastWatcherFiles = lastWatcherFiles.slice(-80);
         if (mainWindow) mainWindow.webContents.send('watcher:files', [info]);
@@ -282,6 +285,69 @@ function stopWatcher() {
 
 function officeEngineSetting() {
   try { return readState().settings.officeEngine || 'auto'; } catch { return 'auto'; }
+}
+
+// 目录监听去重：记录已经导入过的文件（路径 + 修改时间），
+// 这样删掉堆叠后重启不会把旧文件重新导入，也不会重复转换 Office 文档。
+const WATCH_SEEN_MAX = 3000;
+let watchSeen = null;
+let watchSeenTimer = null;
+
+function watchSeenPath() {
+  return path.join(dataDir(), 'watch-seen.json');
+}
+
+function loadWatchSeen() {
+  if (watchSeen) return watchSeen;
+  watchSeen = new Map();
+  try {
+    const raw = JSON.parse(fs.readFileSync(watchSeenPath(), 'utf8'));
+    for (const item of raw.entries || []) {
+      if (item && item.path && Number.isFinite(item.mtime)) watchSeen.set(String(item.path).toLowerCase(), item.mtime);
+    }
+  } catch { /* 首次运行没有记录 */ }
+  return watchSeen;
+}
+
+function saveWatchSeen() {
+  if (!watchSeen) return;
+  const entries = [];
+  for (const [filePath, mtime] of watchSeen) entries.push({ path: filePath, mtime });
+  const file = watchSeenPath();
+  const tmp = `${file}.tmp`;
+  try {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(tmp, JSON.stringify({ version: 1, entries }), 'utf8');
+    fs.renameSync(tmp, file);
+  } catch (err) {
+    console.error('[watch] save seen failed', err.message);
+  }
+}
+
+function saveWatchSeenSoon() {
+  if (watchSeenTimer) return;
+  watchSeenTimer = setTimeout(() => {
+    watchSeenTimer = null;
+    saveWatchSeen();
+  }, 1200);
+}
+
+function isNewWatchFile(filePath, mtime) {
+  const seen = loadWatchSeen();
+  const key = String(filePath).toLowerCase();
+  const prev = seen.get(key);
+  if (prev === undefined) return true;
+  // 同名文件被替换（大小/时间变化）时当作新文件
+  return Math.abs(Number(prev) - Number(mtime)) > 1500;
+}
+
+function markWatchFile(filePath, mtime) {
+  const seen = loadWatchSeen();
+  const key = String(filePath).toLowerCase();
+  seen.delete(key);
+  seen.set(key, Number(mtime));
+  while (seen.size > WATCH_SEEN_MAX) seen.delete(seen.keys().next().value);
+  saveWatchSeenSoon();
 }
 
 async function statFile(filePath) {
@@ -632,7 +698,13 @@ function registerIpc() {
         if (!ent.isFile() || ent.name.startsWith('.')) continue;
         const ext = path.extname(ent.name).toLowerCase();
         if (!SUPPORTED_EXT.has(ext)) continue;
-        out.push(await statFile(path.join(state.settings.watchDir, ent.name)));
+        const filePath = path.join(state.settings.watchDir, ent.name);
+        let stat;
+        try { stat = await fs.promises.stat(filePath); } catch { continue; }
+        if (!isNewWatchFile(filePath, stat.mtimeMs)) continue;
+        const info = await statFile(filePath);
+        markWatchFile(filePath, stat.mtimeMs);
+        out.push(info);
         if (out.length >= 200) break;
       }
       return out;
@@ -728,6 +800,8 @@ app.on('before-quit', () => {
   quitting = true;
   flushStore();
   stopWatcher();
+  if (watchSeenTimer) { clearTimeout(watchSeenTimer); watchSeenTimer = null; }
+  saveWatchSeen();
   if (receiveServer) receiveServer.stop().catch(() => {});
   globalShortcut.unregisterAll();
 });
