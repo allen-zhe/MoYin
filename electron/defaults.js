@@ -1,7 +1,7 @@
 'use strict';
 
 const DEFAULT_SCHEME_ITEMS = [
-  { id: 'p01', name: 'A4黑白单面', price: 1, unit: '面', color: 'mono', paper: 'A4', duplex: 'simplex', orientation: 'auto', scale: 'fit', printer: '' },
+  { id: 'p01', name: 'A4黑白单面', price: 1, unit: '面', color: 'mono', paper: 'A4', duplex: 'simplex', orientation: 'auto', scale: 'fit', printer: '', priceMode: 'flat', tiers: [], amountDiscount: { enabled: false, threshold: 50, rate: 0.9 } },
   { id: 'p02', name: 'A4彩色单面', price: 2, unit: '面', color: 'color', paper: 'A4', duplex: 'simplex', orientation: 'auto', scale: 'fit', printer: '' },
   { id: 'p03', name: 'A4黑白双面短翻', price: 2, unit: '面', color: 'mono', paper: 'A4', duplex: 'shortEdge', orientation: 'auto', scale: 'fit', printer: '' },
   { id: 'p04', name: 'A4黑白双面长翻', price: 2, unit: '面', color: 'mono', paper: 'A4', duplex: 'longEdge', orientation: 'auto', scale: 'fit', printer: '' },
@@ -47,6 +47,8 @@ function createDefaultState() {
       receivePort: 18666,
       alwaysOnTop: false,
       quickAlwaysOnTop: false,
+      updateCheck: true,
+      updateSkipVersion: '',
       simulatePrint: false,
       labelPrinter: '',
       labelPaper: 'A4',

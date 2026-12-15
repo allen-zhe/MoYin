@@ -10,6 +10,7 @@ import { StackDetail } from './components/StackDetail.jsx';
 import { PrintSettings } from './components/PrintSettings.jsx';
 import { LabelSettings } from './components/LabelSettings.jsx';
 import { AppSettings } from './components/AppSettings.jsx';
+import { UpdateDialog } from './components/UpdateDialog.jsx';
 import { AmountStats } from './components/AmountStats.jsx';
 import { NewStackDialog } from './components/NewStackDialog.jsx';
 import { ReceiveDialog } from './components/ReceiveDialog.jsx';
@@ -61,6 +62,7 @@ export function MainApp() {
   const [settingsAnchor, setSettingsAnchor] = useState(null);
   const [defaultLocation, setDefaultLocation] = useState('');
   const [customerPrompt, setCustomerPrompt] = useState(null);
+  const [updateInfo, setUpdateInfo] = useState(null);
   const [imposition, setImposition] = useState(null);
 
   const stateRef = useRef(null);
@@ -110,6 +112,16 @@ export function MainApp() {
           }, 260);
         }
         loadPrinters();
+        if (data.state.settings.updateCheck !== false) {
+          setTimeout(async () => {
+            try {
+              const res = await window.cloudPrint.checkUpdate?.();
+              if (!alive || !res?.ok || !res.newer) return;
+              if (res.latest === data.state.settings.updateSkipVersion) return;
+              setUpdateInfo(res);
+            } catch { /* 网络不可用时静默 */ }
+          }, 2500);
+        }
       } catch (err) {
         if (alive) setBoot((b) => ({ ...b, loading: false, error: err.message || String(err) }));
       }
@@ -702,7 +714,8 @@ export function MainApp() {
       const item = {
         id: uid('p_'), name: '新打印项目', price: last?.price || 1, unit: '面',
         color: last?.color || 'mono', paper: last?.paper || 'A4', duplex: 'simplex',
-        orientation: 'auto', scale: 'fit', printer: last?.printer || choosePrinter({ color: last?.color || 'mono', paper: last?.paper || 'A4', duplex: 'simplex' }, printers) || '',
+        orientation: 'auto', scale: 'fit', priceMode: 'flat', tiers: [], amountDiscount: { enabled: false, threshold: 50, rate: 0.9 },
+        printer: last?.printer || choosePrinter({ color: last?.color || 'mono', paper: last?.paper || 'A4', duplex: 'simplex' }, printers) || '',
       };
       return {
         ...prev,
@@ -883,6 +896,7 @@ export function MainApp() {
           html: prepared.html, images: prepared.images, orientations: prepared.orientations, item, copies, paper: prepared.paper, landscape: prepared.landscape,
           simulate: state.settings.simulatePrint || boot.simulate, jobId,
           label: !multi && batch.length === 1 ? String(batch[0].name || '').replace(/\.[^.]+$/, '') : '',
+          collate: opts.collate !== false,
           onProgress: (p) => setPrinting((prev) => prev ? ({ ...prev, ...p }) : prev),
         });
         if (result?.canceled) { setPrinting(null); return; }
@@ -1487,6 +1501,14 @@ export function MainApp() {
         onPickReceiveDir={pickReceiveDirectory}
         onOpenReceive={() => setDialog('receive')} onOpenLabel={() => setDialog('label')}
         notify={notify}
+      />
+
+      <UpdateDialog
+        info={updateInfo}
+        onClose={() => setUpdateInfo(null)}
+        onSkipVersion={() => { updateSettings({ updateSkipVersion: updateInfo?.latest || '' }); setUpdateInfo(null); }}
+        onDisable={() => { updateSettings({ updateCheck: false }); setUpdateInfo(null); }}
+        onOpenRelease={() => { if (updateInfo?.url) window.cloudPrint.openExternal(updateInfo.url); setUpdateInfo(null); }}
       />
 
       <AmountStats

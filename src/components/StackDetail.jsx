@@ -16,6 +16,7 @@ export function StackDetail({
   const [selected, setSelected] = useState(() => new Set((stack.files || []).map((f) => f.id)));
   const [itemId, setItemId] = useState(stack.itemId || items[0]?.id || '');
   const [copies, setCopies] = useState(1);
+  const [collate, setCollate] = useState(true);
   const [pageRange, setPageRange] = useState('');
   const [zoom, setZoom] = useState(1);
   const [fileCtx, setFileCtx] = useState(null);
@@ -43,7 +44,7 @@ export function StackDetail({
 
   const handlePrint = () => {
     if (!selectedFiles.length) return notify?.('请先选择要打印的文件', 'warn');
-    onPrint?.(selectedFiles, item, { copies, pageRange, skipBlank: !!stack.skipBlank, mergePrint });
+    onPrint?.(selectedFiles, item, { copies, pageRange, skipBlank: !!stack.skipBlank, mergePrint, collate });
   };
 
   return (
@@ -240,6 +241,11 @@ export function StackDetail({
               {stack.coverage ? <span className="summary-config">· 覆盖率 {(stack.coverage * 100).toFixed(1)}%</span> : null}
             </div>
             <div className="detail-print-controls">
+              <div className="mini-switch-row" title="开启＝逐份（一份打完再打下一份）；关闭＝逐张（先把第 1 页打够份数）">
+                <span>逐份打印</span>
+                <Toggle checked={collate} onChange={setCollate} label="逐份打印" />
+                <em className="merge-hint">{collate ? '逐份' : '逐张'}</em>
+              </div>
               <div className="mini-switch-row merge-print-switch" title="开启后多个文件合并成一个打印任务；关闭后按文件顺序逐个发送。含 PDF 时默认关闭，纯图片默认开启。">
                 <span>合并打印</span>
                 <Toggle checked={mergePrint} onChange={(v) => setMergeOverride(v)} label="合并打印" />

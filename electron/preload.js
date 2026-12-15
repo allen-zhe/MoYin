@@ -50,6 +50,7 @@ contextBridge.exposeInMainWorld('cloudPrint', {
   notifyQuickCleared: () => ipcRenderer.invoke('app:notify-quick-cleared'),
   setAutoStart: (enabled) => ipcRenderer.invoke('app:set-auto-start', enabled),
   appVersion: () => ipcRenderer.invoke('app:version'),
+  checkUpdate: () => ipcRenderer.invoke('update:check'),
   getPathForFile: (file) => {
     try { return webUtils.getPathForFile(file); } catch { return file?.path || ''; }
   },

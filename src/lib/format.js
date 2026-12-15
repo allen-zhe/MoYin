@@ -1,3 +1,5 @@
+import { totalForCount } from './pricing.js';
+
 export function uid(prefix = '') {
   if (globalThis.crypto?.randomUUID) return `${prefix}${crypto.randomUUID()}`;
   return `${prefix}${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 9)}`;
@@ -101,7 +103,7 @@ export function billingCount(pages, item) {
 
 export function amountForPages(pages, item) {
   const count = billingCount(pages, item);
-  return Math.round(count * (Number(item?.price) || 0) * 100) / 100;
+  return totalForCount(count, item);
 }
 
 export function stackAmount(stack, item) {

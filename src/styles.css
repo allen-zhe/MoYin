@@ -447,6 +447,24 @@ input, textarea { user-select: text; }
 .merge-print-switch .merge-hint { font-style: normal; color: #b3a99d; font-size: 8.5px; }
 .file-drag-handle { display: inline-flex; align-items: center; color: #c2b9ad; cursor: grab; flex: none; }
 .file-drag-handle:active { cursor: grabbing; }
+.tier-dialog { display: flex; flex-direction: column; gap: 10px; }
+.tier-list-head, .tier-row { display: grid; grid-template-columns: 1fr 1fr 34px; gap: 8px; align-items: center; }
+.tier-list-head span { font-size: 9.5px; color: #9a9187; }
+.tier-row input { height: 32px; }
+.tier-empty { font-size: 10px; color: #a49c92; margin: 0; }
+.tier-hint { font-size: 9.5px; color: #8d857b; line-height: 1.6; margin: 0; }
+.tier-discount { border-top: 1px dashed #ece4da; padding-top: 10px; display: flex; flex-direction: column; gap: 8px; }
+.tier-inline { font-size: 10px; color: #7f796f; display: inline-flex; align-items: center; gap: 5px; }
+.tier-inline input { width: 64px; }
+.tier-btn.on { color: #2f5b3b; background: #eef6ea; border-color: #c7ddc3; }
+.update-dialog { display: flex; flex-direction: column; gap: 12px; }
+.update-head { display: flex; align-items: center; gap: 10px; color: #2f6b40; }
+.update-head b { display: block; font-size: 13px; color: #2c2a26; }
+.update-head span { font-size: 9.5px; color: #8d857b; }
+.update-notes { max-height: 260px; overflow: auto; white-space: pre-wrap; background: #faf8f4; border: 1px solid #eee7df; border-radius: 10px; padding: 10px; font-size: 10px; line-height: 1.7; color: #5b5750; font-family: inherit; }
+.update-empty { font-size: 10px; color: #9a9187; }
+.update-tip { font-size: 9.5px; color: #8d857b; line-height: 1.6; margin: 0; }
+.skip-version { font-family: Consolas, monospace; font-size: 10px; color: #5b5750; }
 .quick-copy-chips { display: flex; gap: 2px; }
 .quick-copy-chips button { width: 22px; height: 25px; border: 1px solid #e5ded5; background: #fff; border-radius: 5px; color: #7b756c; font-size: 9px; }
 .quick-copy-chips button.active { background: #e9f5e5; color: #246235; border-color: #b7d6b3; }

@@ -17,6 +17,7 @@ internal sealed class JobConfig
     public string duplex { get; set; }
     public int copies { get; set; }
     public List<string> images { get; set; }
+    public bool? collate { get; set; }
     public List<bool> orientations { get; set; }
     public string devmodeFile { get; set; }
     public string outputFile { get; set; }
@@ -64,7 +65,7 @@ internal static class PrintJob
                 }
 
                 doc.PrinterSettings.Copies = (short)Math.Max(1, Math.Min(99, cfg.copies));
-                doc.PrinterSettings.Collate = true;
+                doc.PrinterSettings.Collate = cfg.collate ?? true;
                 if (!string.IsNullOrWhiteSpace(cfg.outputFile))
                 {
                     doc.PrinterSettings.PrintToFile = true;

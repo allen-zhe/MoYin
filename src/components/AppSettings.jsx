@@ -150,6 +150,15 @@ export function AppSettings({ open, settings, receive, onClose, onChange, onPick
                 </div>
               </div>
               <Row label="应用版本"><b>{APP_NAME} v{APP_VERSION}</b></Row>
+              <Row label="检查更新" hint="启动时在后台连接 GitHub 检查新版本">
+                <Toggle checked={settings.updateCheck !== false} onChange={(v) => update({ updateCheck: v })} label="检查更新" />
+              </Row>
+              {settings.updateSkipVersion ? (
+                <Row label="已跳过的版本" hint="该版本不再提示；出现更新版本会重新提示">
+                  <span className="skip-version">{settings.updateSkipVersion}</span>
+                  <Button variant="ghost" size="sm" onClick={() => update({ updateSkipVersion: '' })}>清除</Button>
+                </Row>
+              ) : null}
               <Row label="运行平台"><b>Windows · Electron</b></Row>
               <Row label="项目主页"><button type="button" className="link-inline" onClick={() => window.cloudPrint.openExternal(GITHUB_URL)}>{GITHUB_URL.replace('https://', '')} <ExternalLink size={12} /></button></Row>
               <Row label="问题反馈"><button type="button" className="link-inline" onClick={() => window.cloudPrint.openExternal(GITHUB_ISSUES_URL)}><Github size={13} /> 打开 GitHub Issue</button></Row>

@@ -15,6 +15,7 @@ const { exportImagesPdf } = require('./pdfExport');
 const { OFFICE_EXT, isOfficePath, convertOffice, prepareOfficeFile } = require('./office');
 const { PDFDocument } = require('pdf-lib');
 const chokidar = require('chokidar');
+const { checkLatest } = require('./update');
 
 const isDev = !!process.env.VITE_DEV_SERVER_URL;
 const ROOT = path.join(__dirname, '..');
@@ -382,6 +383,44 @@ function normalizeError(err) {
   return err && err.message ? err.message : String(err);
 }
 
+// 与渲染进程 src/lib/pricing.js 保持一致的计价逻辑（主进程用于手机报价）
+function calcItemAmount(count, item) {
+  const n = Math.max(0, Number(count) || 0);
+  const base = Math.max(0, Number(item?.price) || 0);
+  const mode = item?.priceMode === 'volume' || item?.priceMode === 'progressive' ? item.priceMode : 'flat';
+  const tiers = (Array.isArray(item?.tiers) ? item.tiers : [])
+    .map((t) => ({ qty: Math.max(0, Math.floor(Number(t?.qty) || 0)), price: Math.max(0, Number(t?.price) || 0) }))
+    .filter((t) => t.qty > 0)
+    .sort((a, b) => a.qty - b.qty);
+
+  let amount = n * base;
+  if (tiers.length && mode === 'volume') {
+    let unit = base;
+    for (const t of tiers) if (n >= t.qty) unit = t.price;
+    amount = n * unit;
+  } else if (tiers.length && mode === 'progressive') {
+    let prev = 0;
+    let unit = base;
+    amount = 0;
+    for (const t of tiers) {
+      if (n <= prev) break;
+      const upto = Math.min(n, t.qty);
+      amount += (upto - prev) * unit;
+      prev = upto;
+      unit = t.price;
+    }
+    if (n > prev) amount += (n - prev) * unit;
+  }
+
+  const discount = item?.amountDiscount;
+  if (discount?.enabled) {
+    const threshold = Math.max(0, Number(discount.threshold) || 0);
+    const rate = Number(discount.rate);
+    if (rate > 0 && rate <= 1 && amount >= threshold && amount > 0) amount *= rate;
+  }
+  return Math.round(amount * 100) / 100;
+}
+
 // 手机端下单报价：统计页数，并按当前价格方案里对应「纸张 + 颜色」的单价计算。
 async function quoteReceiveOrder(files, contact) {
   let pages = 0;
@@ -417,12 +456,13 @@ async function quoteReceiveOrder(files, contact) {
   const unit = item?.unit || '面';
   const price = Number(item?.price) || 0;
   const billable = unit === '张' ? Math.ceil(pages / 2) : pages;
-  const amount = Math.round(billable * price * 100) / 100;
+  const amount = calcItemAmount(billable, item);
   return {
     no: `M${Date.now().toString(36).toUpperCase().slice(-6)}`,
     pages,
     unit,
     price,
+    billable,
     amount,
     paper: contact.paper,
     color: contact.color,
@@ -745,6 +785,13 @@ function registerIpc() {
   });
 
   ipcMain.handle('app:version', () => app.getVersion());
+  ipcMain.handle('update:check', async () => {
+    try {
+      return await checkLatest(app.getVersion());
+    } catch (err) {
+      return { ok: false, error: err.message || String(err) };
+    }
+  });
   ipcMain.handle('app:notify-quick', (_e, payload) => {
     if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('quick:printed', payload);
   });

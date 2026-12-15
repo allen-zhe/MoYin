@@ -3,6 +3,8 @@ import { Plus, Trash2, Copy, GripVertical, ShieldCheck } from 'lucide-react';
 import { Modal, Button, Input, Select } from './ui.jsx';
 import { money } from '../lib/format.js';
 import { printerFor, capabilitySummary, supportsPaper } from '../lib/printerCaps.js';
+import { tierSummary, priceModeOf, normalizeTiers } from '../lib/pricing.js';
+import { TierPriceDialog } from './TierPriceDialog.jsx';
 
 const COLOR_OPTIONS = [{ value: 'mono', label: '黑白' }, { value: 'color', label: '彩色' }];
 const PAPER_OPTIONS = [
@@ -29,6 +31,7 @@ const COLUMNS = [
   { key: 'index', label: '序号', className: 'col-index', width: 44 },
   { key: 'name', label: '项目名称', className: 'col-name', width: 260 },
   { key: 'price', label: '单价', className: 'col-price', width: 80 },
+  { key: 'tiers', label: '阶梯价', className: 'col-tiers', width: 92 },
   { key: 'unit', label: '计价方式', className: 'col-unit', width: 86 },
   { key: 'color', label: '打印颜色', className: 'col-color', width: 90 },
   { key: 'paper', label: '纸张', className: 'col-paper', width: 70 },
@@ -42,6 +45,7 @@ const DEFAULT_WIDTHS = COLUMNS.map((c) => c.width);
 
 export function PrintSettings({ open, state, items, printers, onClose, onUpdateItem, onAddItem, onDeleteItem, onDuplicateItem, onRenameScheme, onNewScheme, onDeleteScheme, onSwitchScheme, onImport, onOpenPreferences, onUpdateSettings, notify }) {
   const [selected, setSelected] = useState(new Set());
+  const [tierItem, setTierItem] = useState(null);
   const [colWidths, setColWidths] = useState(() => Array.isArray(state.settings.printColumnWidths) && state.settings.printColumnWidths.length === COLUMNS.length ? state.settings.printColumnWidths : DEFAULT_WIDTHS);
   const resizeRef = useRef(null);
   const fileRef = useRef(null);
@@ -135,6 +139,7 @@ export function PrintSettings({ open, state, items, printers, onClose, onUpdateI
   };
 
   return (
+    <>
     <Modal
       open={open}
       onClose={onClose}
@@ -243,6 +248,18 @@ export function PrintSettings({ open, state, items, printers, onClose, onUpdateI
                   />
                 </td>
                 <td>
+                  <button
+                    type="button"
+                    className={`row-op row-op-text tier-btn ${priceModeOf(item) !== 'flat' || item.amountDiscount?.enabled ? 'on' : ''}`}
+                    title={tierSummary(item) || '设置数量阶梯与满额折扣'}
+                    onClick={() => setTierItem(item)}
+                  >
+                    {priceModeOf(item) === 'flat' && !item.amountDiscount?.enabled
+                      ? '设置'
+                      : `${normalizeTiers(item.tiers).length || 0} 档${item.amountDiscount?.enabled ? ' + 折扣' : ''}`}
+                  </button>
+                </td>
+                <td>
                   <select className="cell-select" value={item.unit || '面'} onChange={(e) => onUpdateItem?.(item.id, { unit: e.target.value })}>
                     <option value="面">面</option>
                     <option value="张">张</option>
@@ -298,5 +315,14 @@ export function PrintSettings({ open, state, items, printers, onClose, onUpdateI
         <span className="secure-note"><ShieldCheck size={13} /> 配置保存在本机</span>
       </div>
     </Modal>
+    {tierItem ? (
+      <TierPriceDialog
+        open={!!tierItem}
+        item={items.find((i) => i.id === tierItem.id) || tierItem}
+        onClose={() => setTierItem(null)}
+        onSave={onUpdateItem}
+      />
+    ) : null}
+    </>
   );
 }

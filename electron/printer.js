@@ -54,6 +54,7 @@ function buildOptions(job, printers) {
     pageSize: normalizePageSize(job.pageSize || item.paper || 'A4'),
     duplexMode: job.duplex || item.duplex || 'simplex',
     landscape: job.landscape !== undefined ? !!job.landscape : false,
+    collate: job.collate !== false,
   };
   if (found) options.deviceName = found.name;
   return { options, printer: found || null };
@@ -106,6 +107,7 @@ async function printImages(job, context = {}) {
       color: job.color !== undefined ? !!job.color : job.item?.color !== 'mono',
       duplex: job.duplex || job.item?.duplex || 'simplex',
       copies: Math.max(1, Math.min(99, Number(job.copies) || 1)),
+      collate: job.collate !== false,
       images: imagePaths,
     };
     if (job.outputFile) config.outputFile = job.outputFile;

@@ -192,7 +192,8 @@ export function sheetsToHtml(sheets, paper, landscape) {
   </style></head><body>${sheets.map((s) => `<div class="sheet"><img src="${s.dataUrl}" alt=""></div>`).join('')}</body></html>`;
 }
 
-export async function executePrint({ html, images, orientations, item, copies, paper, landscape, simulate, jobId, label }) {
+export async function executePrint({ html, images, orientations, item, copies, paper, landscape, simulate, jobId, label, collate }) {
+  const collateOn = collate !== false;
   if (item?.printer === VIRTUAL_PDF_NAME) {
     return window.cloudPrint.exportPdf({
       images,
@@ -217,6 +218,7 @@ export async function executePrint({ html, images, orientations, item, copies, p
       landscape: !!landscape,
       orientations: orientations || [],
       devmode: item.devmode || '',
+      collate: collateOn,
       simulate: !!simulate,
     });
     if (result && result.ok) return result;
@@ -235,6 +237,7 @@ export async function executePrint({ html, images, orientations, item, copies, p
     pageSize: paper || item.paper || 'A4',
     duplex: item.duplex || 'simplex',
     landscape: !!landscape,
+    collate: collateOn,
     simulate: !!simulate,
   });
 }
