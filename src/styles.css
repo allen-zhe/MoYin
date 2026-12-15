@@ -465,6 +465,15 @@ input, textarea { user-select: text; }
 .update-empty { font-size: 10px; color: #9a9187; }
 .update-tip { font-size: 9.5px; color: #8d857b; line-height: 1.6; margin: 0; }
 .skip-version { font-family: Consolas, monospace; font-size: 10px; color: #5b5750; }
+.binding-editor { border: 1px solid #ece5dd; border-radius: 10px; padding: 9px; margin-bottom: 8px; background: #fdfcf9; }
+.binding-editor-head { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.binding-editor-head input.control { flex: 1; min-width: 120px; }
+.binding-price { width: 66px; }
+.binding-flag { display: inline-flex; align-items: center; gap: 4px; font-size: 9.5px; color: #7f796f; white-space: nowrap; }
+.binding-options { margin-top: 7px; display: flex; flex-direction: column; gap: 5px; }
+.binding-option { display: flex; gap: 6px; align-items: center; }
+.binding-option input.control { flex: 1; min-width: 100px; }
+.file-spec-badge { display: inline-flex; align-items: center; padding: 1px 6px; border-radius: 6px; background: #eef3ea; color: #2e6a3f; font-size: 8.5px; }
 .quick-copy-chips { display: flex; gap: 2px; }
 .quick-copy-chips button { width: 22px; height: 25px; border: 1px solid #e5ded5; background: #fff; border-radius: 5px; color: #7b756c; font-size: 9px; }
 .quick-copy-chips button.active { background: #e9f5e5; color: #246235; border-color: #b7d6b3; }

@@ -59,6 +59,19 @@ function createDefaultState() {
       labelPosition: 'center',
       labelShopName: '墨印',
       labelFooter: '扫码查看订单 · 凭单取件',
+      bindings: [
+        { id: 'none', name: '不装订', price: 0, options: [] },
+        { id: 'staple', name: '订书机', price: 1, options: [] },
+        { id: 'clip', name: '回形针', price: 0.5, options: [] },
+        {
+          id: 'glue_leather', name: '皮纹纸胶装', price: 8, randomOption: true, cover: true,
+          options: [{ id: 'lc-black', name: '黑色皮纹', price: 0 }, { id: 'lc-blue', name: '深蓝皮纹', price: 0 }, { id: 'lc-brown', name: '棕色皮纹', price: 0 }],
+        },
+        {
+          id: 'glue_coated', name: '铜版纸胶装', price: 10, randomOption: false, cover: true,
+          options: [{ id: 'none', name: '不覆膜', price: 0 }, { id: 'gloss', name: '覆光膜', price: 2 }, { id: 'matte', name: '覆亚光膜', price: 2 }],
+        },
+      ],
     },
     schemes: [
       {

@@ -215,6 +215,12 @@ export function StackDetail({
                     <span>{formatBytes(file.size)}</span>
                     <span>{(file.pages || 1)} 页</span>
                     <span>{formatDate(file.addedAt || stack.createdAt, false)}</span>
+                    {file.role === 'cover' ? <span className="file-spec-badge">封面</span> : null}
+                    {file.requestedPaper ? (
+                      <span className="file-spec-badge">
+                        {file.requestedPaper} · {file.requestedColor === 'color' ? '彩色' : '黑白'} · {file.requestedDuplex === 'simplex' ? '单面' : file.requestedDuplex === 'shortEdge' ? '双面短边' : '双面长边'}
+                      </span>
+                    ) : null}
                   </div>
                 </div>
               ))}

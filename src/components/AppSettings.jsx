@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { FolderOpen, Keyboard, Monitor, Smartphone, Info, ExternalLink, Github, PlugZap } from 'lucide-react';
+import { FolderOpen, Keyboard, Monitor, Smartphone, Info, ExternalLink, Github, PlugZap, Plus, Trash2 } from 'lucide-react';
 import { Modal, Toggle, Button, Select } from './ui.jsx';
 import { APP_NAME, APP_NAME_EN, APP_VERSION, GITHUB_ISSUES_URL, GITHUB_URL, LICENSE_NAME, UPSTREAM_NOTE } from '../lib/constants.js';
 
@@ -22,6 +22,7 @@ export function AppSettings({ open, settings, receive, onClose, onChange, onPick
     { id: 'print', label: '打印与归档' },
     { id: 'shortcut', label: '快捷键与启动' },
     { id: 'receive', label: '手机传输' },
+    { id: 'binding', label: '装订与封面' },
     { id: 'erp', label: 'ERP 接口（预留）' },
     { id: 'about', label: '开源与关于' },
   ];
@@ -118,6 +119,89 @@ export function AppSettings({ open, settings, receive, onClose, onChange, onPick
               <Row label="模拟打印" hint="没有打印机时也能走完订单、标签与收款流程">
                 <Toggle checked={settings.simulatePrint} onChange={(v) => update({ simulatePrint: v })} label="模拟打印" />
               </Row>
+            </>
+          ) : null}
+
+          {anchor === 'binding' ? (
+            <>
+              <h4>装订方式与价格</h4>
+              <p className="settings-callout">
+                这些选项会出现在手机下单页。每个装订方式可以有自己的附加费；「选项」可以当颜色或覆膜方式使用，单独设价格。
+                勾选「随机」后，手机端会出现「随机颜色」由店员按库存选择。
+              </p>
+              {(settings.bindings || []).map((b, bi) => (
+                <div className="binding-editor" key={b.id}>
+                  <div className="binding-editor-head">
+                    <input
+                      className="control input"
+                      value={b.name}
+                      onChange={(e) => update({ bindings: settings.bindings.map((x, i) => i === bi ? { ...x, name: e.target.value } : x) })}
+                    />
+                    <input
+                      className="control input binding-price"
+                      type="number"
+                      min="0"
+                      step="0.5"
+                      value={b.price}
+                      onChange={(e) => update({ bindings: settings.bindings.map((x, i) => i === bi ? { ...x, price: Math.max(0, Number(e.target.value) || 0) } : x) })}
+                    />
+                    <label className="binding-flag">
+                      <input type="checkbox" checked={!!b.randomOption} onChange={(e) => update({ bindings: settings.bindings.map((x, i) => i === bi ? { ...x, randomOption: e.target.checked } : x) })} />
+                      随机
+                    </label>
+                    <label className="binding-flag">
+                      <input type="checkbox" checked={!!b.cover} onChange={(e) => update({ bindings: settings.bindings.map((x, i) => i === bi ? { ...x, cover: e.target.checked } : x) })} />
+                      可上传封面
+                    </label>
+                    <Button variant="ghost" size="sm" icon={Trash2} onClick={() => update({ bindings: settings.bindings.filter((_, i) => i !== bi) })}>
+                      删除
+                    </Button>
+                  </div>
+                  <div className="binding-options">
+                    {(b.options || []).map((o, oi) => (
+                      <div className="binding-option" key={o.id}>
+                        <input
+                          className="control input"
+                          value={o.name}
+                          onChange={(e) => update({ bindings: settings.bindings.map((x, i) => i === bi ? { ...x, options: x.options.map((y, j) => j === oi ? { ...y, name: e.target.value } : y) } : x) })}
+                        />
+                        <input
+                          className="control input binding-price"
+                          type="number"
+                          min="0"
+                          step="0.5"
+                          value={o.price}
+                          onChange={(e) => update({ bindings: settings.bindings.map((x, i) => i === bi ? { ...x, options: x.options.map((y, j) => j === oi ? { ...y, price: Math.max(0, Number(e.target.value) || 0) } : y) } : x) })}
+                        />
+                        <Button variant="ghost" size="sm" onClick={() => update({ bindings: settings.bindings.map((x, i) => i === bi ? { ...x, options: x.options.filter((_, j) => j !== oi) } : x) })}>删</Button>
+                      </div>
+                    ))}
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      icon={Plus}
+                      onClick={() => update({
+                        bindings: settings.bindings.map((x, i) => i === bi ? ({
+                          ...x,
+                          options: [...(x.options || []), { id: `opt_${Date.now().toString(36)}`, name: b.cover ? '颜色/材质' : '选项', price: 0 }],
+                        }) : x),
+                      })}
+                    >
+                      添加选项
+                    </Button>
+                  </div>
+                </div>
+              ))}
+              <Button
+                variant="ghost"
+                size="sm"
+                icon={Plus}
+                onClick={() => update({
+                  bindings: [...(settings.bindings || []), { id: `bind_${Date.now().toString(36)}`, name: '新装订方式', price: 0, options: [], randomOption: false, cover: false }],
+                })}
+              >
+                添加装订方式
+              </Button>
             </>
           ) : null}
 

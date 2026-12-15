@@ -220,6 +220,8 @@ async function startReceive(port) {
         try { return readState().settings.receiveDir || ''; } catch { return ''; }
       },
       quote: (files, contact) => quoteReceiveOrder(files, contact),
+      getBindings: () => bindingsForMobile(),
+      quoteCart: (payload) => quoteCart(payload),
       onFiles: async (files, contact, order) => {
         const payload = { files, contact, order };
         try {
@@ -421,55 +423,116 @@ function calcItemAmount(count, item) {
   return Math.round(amount * 100) / 100;
 }
 
-// 手机端下单报价：统计页数，并按当前价格方案里对应「纸张 + 颜色」的单价计算。
+// 按「纸张 + 颜色 + 双面」找到价格方案里的项目（找不到时逐级放宽）
+function schemeItemFor(list, paper, color, duplex) {
+  const items = list || [];
+  return items.find((i) => i.paper === paper && i.color === color && (i.duplex || 'simplex') === (duplex || 'simplex'))
+    || items.find((i) => i.paper === paper && i.color === color)
+    || items.find((i) => i.paper === paper && (i.duplex || 'simplex') === (duplex || 'simplex'))
+    || items.find((i) => i.paper === paper)
+    || items[0];
+}
+
+// 单一文件报价：页数 + 规格 → 金额（含阶梯价与满额折扣）
+function quoteOneFile(pages, spec) {
+  const state = readState();
+  const scheme = (state.schemes || []).find((s) => s.id === state.activeSchemeId) || (state.schemes || [])[0];
+  const item = schemeItemFor(scheme?.items, spec.paper, spec.color, spec.duplex);
+  const unit = item?.unit || '面';
+  const count = unit === '张' ? Math.ceil(Math.max(0, pages) / (spec.duplex && spec.duplex !== 'simplex' ? 2 : 1)) : Math.max(0, pages);
+  return { item, unit, count, amount: calcItemAmount(count, item) };
+}
+
+// 手机端上传单个文件后的报价（规格来自该文件自己的选择）
 async function quoteReceiveOrder(files, contact) {
+  const items = [];
   let pages = 0;
+  let amount = 0;
   for (const file of files) {
+    let filePages = 1;
     if (file.ext === 'pdf') {
       try {
         const doc = await PDFDocument.load(await fs.promises.readFile(file.path), { ignoreEncryption: true, updateMetadata: false });
-        pages += doc.getPageCount();
-      } catch {
-        pages += 1;
-      }
+        filePages = doc.getPageCount();
+      } catch { filePages = 1; }
     } else if (isOfficePath(file.path)) {
       try {
         const converted = await prepareOfficeFile(file.path, officeEngineSetting());
         file.convertedPdf = converted.pdfPath;
-        file.pages = converted.pages || 1;
-        pages += file.pages;
-      } catch {
-        pages += 1;
-      }
-    } else {
-      pages += 1;
+        filePages = converted.pages || 1;
+      } catch { filePages = 1; }
     }
+    file.pages = filePages;
+    if (file.role === 'cover') continue;
+    const spec = {
+      paper: file.requestedPaper || contact.paper || 'A4',
+      color: file.requestedColor || contact.color || 'mono',
+      duplex: file.requestedDuplex || contact.duplex || 'longEdge',
+    };
+    const priced = quoteOneFile(filePages, spec);
+    file.pricedAmount = priced.amount;
+    pages += filePages;
+    amount += priced.amount;
+    items.push({
+      fileId: file.id, name: file.name, pages: filePages, paper: spec.paper, color: spec.color, duplex: spec.duplex,
+      itemId: priced.item?.id || '', itemName: priced.item?.name || '', unit: priced.unit, billable: priced.count, amount: priced.amount,
+    });
   }
-
-  const state = readState();
-  const scheme = (state.schemes || []).find((s) => s.id === state.activeSchemeId) || (state.schemes || [])[0];
-  const list = scheme?.items || [];
-  const item = list.find((i) => i.paper === contact.paper && i.color === contact.color && i.duplex === 'simplex')
-    || list.find((i) => i.paper === contact.paper && i.color === contact.color)
-    || list.find((i) => i.paper === contact.paper)
-    || list[0];
-  const unit = item?.unit || '面';
-  const price = Number(item?.price) || 0;
-  const billable = unit === '张' ? Math.ceil(pages / 2) : pages;
-  const amount = calcItemAmount(billable, item);
   return {
     no: `M${Date.now().toString(36).toUpperCase().slice(-6)}`,
     pages,
-    unit,
-    price,
-    billable,
-    amount,
+    amount: Math.round(amount * 100) / 100,
+    items,
     paper: contact.paper,
     color: contact.color,
-    itemId: item?.id || '',
-    itemName: item?.name || '',
+    duplex: contact.duplex,
     createdAt: Date.now(),
   };
+}
+
+// 手机端「查看价格」：按每个文件的规格 + 装订，统一算总额
+function quoteCart(payload) {
+  const state = readState();
+  const bindings = state.settings.bindings || [];
+  const items = (payload?.items || []).map((it) => {
+    const spec = {
+      paper: ['A4', 'A3'].includes(it.paper) ? it.paper : 'A4',
+      color: it.color === 'color' ? 'color' : 'mono',
+      duplex: ['simplex', 'longEdge', 'shortEdge'].includes(it.duplex) ? it.duplex : 'longEdge',
+    };
+    const pages = Math.max(1, Math.floor(Number(it.pages) || 1));
+    const priced = quoteOneFile(pages, spec);
+    return { pages, ...spec, amount: priced.amount, itemName: priced.item?.name || '', billable: priced.count, unit: priced.unit };
+  });
+  const totalPages = items.reduce((s, it) => s + it.pages, 0);
+  const printAmount = items.reduce((s, it) => s + it.amount, 0);
+
+  let bindingInfo = null;
+  const wanted = payload?.binding;
+  if (wanted && wanted.id && wanted.id !== 'none') {
+    const b = bindings.find((x) => x.id === wanted.id);
+    if (b) {
+      const opt = (b.options || []).find((o) => o.id === wanted.optionId);
+      const extra = Number(opt?.price) || 0;
+      bindingInfo = { id: b.id, name: b.name, optionName: opt?.name || (wanted.random ? '随机颜色' : ''), price: (Number(b.price) || 0) + extra };
+    }
+  }
+  const total = Math.round((printAmount + (bindingInfo?.price || 0)) * 100) / 100;
+  return { items, pages: totalPages, printAmount: Math.round(printAmount * 100) / 100, binding: bindingInfo, total };
+}
+
+function bindingsForMobile() {
+  try {
+    const state = readState();
+    return (state.settings.bindings || []).map((b) => ({
+      id: b.id,
+      name: b.name,
+      price: Number(b.price) || 0,
+      randomOption: !!b.randomOption,
+      cover: !!b.cover,
+      options: (b.options || []).map((o) => ({ id: o.id, name: o.name, price: Number(o.price) || 0 })),
+    }));
+  } catch { return []; }
 }
 
 function registerIpc() {

@@ -13,6 +13,7 @@ const ALLOWED_EXT = new Set([
 ]);
 
 const NICKS = ['小墨', '云朵', '青柠', '阿印', '小鹿', '木木', '星野', '橙子', '纸飞机', '小满'];
+const PAPER_DEFAULT_DUPLEX = { A4: 'longEdge', A3: 'shortEdge' };
 
 function makeToken() {
   return crypto.randomBytes(4).toString('hex');
@@ -50,7 +51,7 @@ function uniquePath(dir, name) {
   return path.join(dir, `${stem}-${Date.now()}${ext}`);
 }
 
-function mobilePage(token) {
+function mobilePage(token, bindings) {
   return `<!doctype html>
 <html lang="zh-CN">
 <head>
@@ -61,53 +62,50 @@ function mobilePage(token) {
 <style>
   *{box-sizing:border-box}
   html,body{margin:0;padding:0;background:#f6f2ed;color:#25221f;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei",sans-serif;overflow-x:hidden}
-  body{min-height:100vh;background:
-    radial-gradient(900px 500px at 8% -8%,#dcefdc 0,transparent 55%),
-    radial-gradient(700px 420px at 105% 10%,#f1e5d5 0,transparent 60%),#f6f2ed}
-  .wrap{width:100%;max-width:560px;margin:0 auto;padding:22px 16px 40px}
-  .brand{display:flex;align-items:center;gap:12px;margin-bottom:18px}
+  body{min-height:100vh;background:radial-gradient(900px 500px at 8% -8%,#dcefdc 0,transparent 55%),radial-gradient(700px 420px at 105% 10%,#f1e5d5 0,transparent 60%),#f6f2ed}
+  .wrap{width:100%;max-width:600px;margin:0 auto;padding:22px 16px 40px}
+  .brand{display:flex;align-items:center;gap:12px;margin-bottom:16px}
   .logo{width:44px;height:44px;border-radius:13px;background:linear-gradient(145deg,#43a85c,#1e6b37);display:grid;place-items:center;box-shadow:0 10px 24px rgba(34,110,56,.24)}
   .logo svg{width:26px;height:26px}
-  .brand h1{font-size:20px;line-height:1.15;margin:0 0 3px;letter-spacing:.2px}
+  .brand h1{font-size:20px;margin:0 0 3px}
   .brand p{margin:0;color:#7b746c;font-size:12px}
-  .card{width:100%;max-width:100%;background:rgba(255,255,255,.92);border:1px solid rgba(255,255,255,.9);box-shadow:0 18px 50px rgba(52,43,33,.1);border-radius:22px;padding:16px;margin-bottom:12px}
-  .sec-title{font-size:12px;font-weight:700;color:#6d675f;margin:0 0 10px;letter-spacing:.3px}
+  .card{background:rgba(255,255,255,.92);border:1px solid rgba(255,255,255,.9);box-shadow:0 18px 50px rgba(52,43,33,.1);border-radius:22px;padding:16px;margin-bottom:12px}
+  .sec-title{font-size:12px;font-weight:700;color:#6d675f;margin:0 0 10px}
   .field{margin-bottom:12px}
   .field label{display:block;font-size:12px;color:#7b746c;margin-bottom:6px}
-  .field input{width:100%;height:44px;border:1px solid #e4ddd4;border-radius:12px;padding:0 12px;font-size:15px;color:#25221f;background:#fff;outline:0}
-  .field input:focus{border-color:#bcd3b7;box-shadow:0 0 0 3px rgba(96,150,90,.12)}
+  .field input{width:100%;height:44px;border:1px solid #e4ddd4;border-radius:12px;padding:0 12px;font-size:15px}
   .with-btn{display:flex;gap:8px}
   .with-btn input{flex:1;min-width:0}
-  .mini{border:1px solid #dfe7dc;background:#fff;color:#315a3c;border-radius:12px;padding:0 12px;font-size:13px;font-weight:600;white-space:nowrap}
-  .seg{display:flex;gap:8px}
-  .seg button{flex:1;height:42px;border:1px solid #e4ddd4;background:#fff;border-radius:12px;font-size:14px;color:#5f5a53;font-weight:600;cursor:pointer}
-  .seg button.on{border-color:#8ec49a;background:#eef7ec;color:#23613a;box-shadow:0 0 0 2px rgba(96,150,90,.1)}
-  .drop{position:relative;border:1.5px dashed #b9c9b9;background:linear-gradient(180deg,#fbfdf9,#f3f8f1);border-radius:18px;padding:22px 14px;text-align:center;transition:.18s}
-  .drop.over{border-color:#2d8047;background:#eef7ec;transform:scale(.995)}
+  .mini{border:1px solid #dfe7dc;background:#fff;color:#315a3c;border-radius:12px;padding:0 12px;font-size:13px;font-weight:600}
+  .drop{border:1.5px dashed #b9c9b9;background:linear-gradient(180deg,#fbfdf9,#f3f8f1);border-radius:16px;padding:20px 14px;text-align:center}
   .drop h2{font-size:15px;margin:0 0 6px}
   .drop p{font-size:12px;color:#7b746c;line-height:1.6;margin:0 0 12px}
-  .btn{border:0;border-radius:13px;background:linear-gradient(180deg,#3d9556,#23723e);color:#fff;font-weight:700;font-size:15px;padding:12px 20px;box-shadow:0 10px 22px rgba(37,112,62,.24);cursor:pointer}
-  .btn.ghost{background:#fff;color:#315a3c;border:1px solid #dfe7dc;box-shadow:none}
-  .btn:active{transform:translateY(1px)}
   .actions{display:flex;gap:10px;justify-content:center;flex-wrap:wrap}
-  .files{margin-top:14px;display:none;gap:9px;flex-direction:column}
-  .files.show{display:flex}
-  .file{display:flex;align-items:center;gap:10px;background:#fbfaf8;border:1px solid #eee7df;border-radius:13px;padding:10px 12px}
-  .file .ext{width:38px;height:38px;border-radius:10px;background:#eef3ea;color:#2e6a3f;display:grid;place-items:center;font-size:10px;font-weight:800}
-  .file .meta{flex:1;min-width:0}
-  .file .name{font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  .file .sub{font-size:11px;color:#8a837b;margin-top:2px}
-  .bar{height:5px;border-radius:99px;background:#ece7e0;overflow:hidden;margin-top:6px}
-  .bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,#3c9a58,#1d6a38);transition:width .2s}
-  .status{margin-top:12px;text-align:center;font-size:13px;color:#4b5e4e;min-height:18px}
+  .btn{border:0;border-radius:13px;background:linear-gradient(180deg,#3d9556,#23723e);color:#fff;font-weight:700;font-size:15px;padding:12px 20px;box-shadow:0 10px 22px rgba(37,112,62,.24)}
+  .btn.ghost{background:#fff;color:#315a3c;border:1px solid #dfe7dc;box-shadow:none}
+  .btn.small{padding:9px 14px;font-size:13px}
+  .btn:disabled{opacity:.5}
+  .file-item{border:1px solid #eee7df;border-radius:14px;padding:10px;margin-bottom:9px;background:#fbfaf8}
+  .file-head{display:flex;align-items:center;gap:8px;margin-bottom:9px}
+  .file-name{flex:1;min-width:0;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .file-role{font-size:10px;color:#2e6a3f;background:#eef3ea;border-radius:6px;padding:2px 6px}
+  .file-remove{border:0;background:transparent;color:#b06a5a;font-size:12px}
+  .specs{display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px}
+  .specs select{width:100%;height:38px;border:1px solid #e4ddd4;border-radius:10px;background:#fff;font-size:12px;color:#3f3a33}
+  .hintline{font-size:10.5px;color:#9a9187;margin:8px 0 0;line-height:1.6}
+  .file-status{font-size:11px;color:#8a837b;margin-top:6px}
+  .file-amount{font-size:12px;color:#1f6b3a;font-weight:700;margin-top:4px}
+  .binding select{width:100%;height:42px;border:1px solid #e4ddd4;border-radius:12px;background:#fff;font-size:13px;margin-bottom:8px}
+  .binding-row{display:none;gap:8px}
+  .binding-row.show{display:flex}
+  .binding-row select{flex:1}
+  .random-note{font-size:10.5px;color:#8a837b}
+  .total{margin-top:10px;border-top:1px dashed #ece4da;padding-top:10px}
+  .total .line{display:flex;justify-content:space-between;font-size:12px;color:#5b5750;padding:3px 0}
+  .total .big{font-size:26px;font-weight:800;color:#1e6b37;text-align:center;margin-top:8px}
+  .status{margin-top:10px;text-align:center;font-size:13px;color:#4b5e4e;min-height:18px}
   .status.err{color:#b4412f}
-  .result{display:none;margin-top:12px;border:1px solid #dcebd6;background:#f6fbf3;border-radius:16px;padding:14px}
-  .result.show{display:block}
-  .result .row{display:flex;justify-content:space-between;font-size:13px;color:#4a5b4c;padding:4px 0}
-  .result .row b{color:#1f4d2e}
-  .result .amount{font-size:26px;font-weight:800;color:#1e6b37;text-align:center;margin:8px 0 2px}
-  .result .tip{font-size:11px;color:#7b8a7c;text-align:center;line-height:1.6}
-  .footer{text-align:center;font-size:11px;color:#9a9289;margin-top:14px;line-height:1.7}
+  .footer{text-align:center;font-size:11px;color:#9a9289;margin-top:12px;line-height:1.7}
   .token{text-align:center;font-size:10px;color:#b0a89f;letter-spacing:1px;margin-top:6px}
 </style>
 </head>
@@ -119,7 +117,7 @@ function mobilePage(token) {
   </div>
 
   <div class="card">
-    <p class="sec-title">1. 填写取件信息</p>
+    <p class="sec-title">1. 取件信息</p>
     <div class="field">
       <label>昵称（必填）</label>
       <div class="with-btn">
@@ -127,45 +125,43 @@ function mobilePage(token) {
         <button class="mini" id="randNick" type="button">随机</button>
       </div>
     </div>
-    <div class="field">
+    <div class="field" style="margin-bottom:0">
       <label>手机号（必填，11 位）</label>
       <input id="phone" inputmode="numeric" maxlength="11" placeholder="用于取件联系">
     </div>
   </div>
 
   <div class="card">
-    <p class="sec-title">2. 选择打印规格</p>
-    <div class="field">
-      <label>纸张</label>
-      <div class="seg" id="paperSeg">
-        <button type="button" data-paper="A4" class="on">A4</button>
-        <button type="button" data-paper="A3">A3</button>
-      </div>
-    </div>
-    <div class="field" style="margin-bottom:0">
-      <label>颜色</label>
-      <div class="seg" id="colorSeg">
-        <button type="button" data-color="mono" class="on">黑白</button>
-        <button type="button" data-color="color">彩色</button>
-      </div>
-    </div>
-  </div>
-
-  <div class="card">
-    <p class="sec-title">3. 上传文件</p>
+    <p class="sec-title">2. 上传文件并选择规格</p>
     <div class="drop" id="drop">
-      <h2>把文件传到电脑</h2>
-      <p>支持 PDF、图片、Word / Excel / PPT<br>单个文件最大 200 MB</p>
+      <h2>选择文件</h2>
+      <p>支持 PDF、图片、Word / Excel / PPT<br>上传后仍可逐个修改规格</p>
       <div class="actions">
         <button class="btn" id="pick" type="button">选择文件</button>
         <button class="btn ghost" id="camera" type="button">拍照扫描</button>
+        <button class="btn ghost" id="coverPick" type="button">上传封面</button>
       </div>
       <input type="file" id="file" multiple hidden accept=".pdf,.doc,.docx,.rtf,.xls,.xlsx,.xlsm,.csv,.ppt,.pptx,.pptm,.jpg,.jpeg,.png,.webp,.bmp,.gif,.tif,.tiff,.txt">
       <input type="file" id="photo" accept="image/*" capture="environment" hidden>
+      <input type="file" id="coverFile" accept="image/*,.pdf" hidden>
     </div>
-    <div class="files" id="list"></div>
+    <div id="list"></div>
+    <p class="hintline">双面翻页：<b>长边</b>＝像翻书一样沿长边翻（A4 默认）；<b>短边</b>＝沿短边上下翻（A3 默认）。单面则不需要选。</p>
     <div class="status" id="status"></div>
-    <div class="result" id="result"></div>
+  </div>
+
+  <div class="card binding">
+    <p class="sec-title">3. 装订（可选）</p>
+    <select id="binding"></select>
+    <div class="binding-row" id="bindingRow">
+      <select id="bindingOption"></select>
+      <span class="random-note" id="randomNote"></span>
+    </div>
+    <div class="actions" style="margin-top:10px">
+      <button class="btn small ghost" id="quoteBtn" type="button">查看价格</button>
+      <button class="btn small" id="uploadBtn" type="button">上传并打印</button>
+    </div>
+    <div class="total" id="total"></div>
   </div>
 
   <div class="footer">文件只在本机局域网传输，不会上传到互联网。<br>提交后需柜台确认并付款，随后开始打印。</div>
@@ -173,127 +169,220 @@ function mobilePage(token) {
 </div>
 <script>
 const token = ${JSON.stringify(token)};
+const bindings = ${JSON.stringify(bindings)};
 const nicks = ${JSON.stringify(NICKS)};
+const paperDefault = ${JSON.stringify(PAPER_DEFAULT_DUPLEX)};
 const drop = document.getElementById('drop');
 const fileInput = document.getElementById('file');
 const photoInput = document.getElementById('photo');
+const coverInput = document.getElementById('coverFile');
 const list = document.getElementById('list');
 const statusEl = document.getElementById('status');
-const resultEl = document.getElementById('result');
 const nickEl = document.getElementById('nickname');
 const phoneEl = document.getElementById('phone');
-let queue = [];
+const bindingEl = document.getElementById('binding');
+const bindingRow = document.getElementById('bindingRow');
+const bindingOptionEl = document.getElementById('bindingOption');
+const randomNote = document.getElementById('randomNote');
+const totalEl = document.getElementById('total');
+let cart = [];
 let sending = false;
-let paper = 'A4';
-let color = 'mono';
-let submitted = false;
+let seq = 0;
 
 document.getElementById('pick').onclick = () => fileInput.click();
 document.getElementById('camera').onclick = () => photoInput.click();
-fileInput.onchange = () => addFiles(fileInput.files);
-photoInput.onchange = () => addFiles(photoInput.files);
+document.getElementById('coverPick').onclick = () => coverInput.click();
+fileInput.onchange = () => addFiles(fileInput.files, 'print');
+photoInput.onchange = () => addFiles(photoInput.files, 'print');
+coverInput.onchange = () => addFiles(coverInput.files, 'cover');
 document.getElementById('randNick').onclick = () => {
-  const n = nicks[Math.floor(Math.random() * nicks.length)] + Math.floor(10 + Math.random() * 90);
-  nickEl.value = n;
+  nickEl.value = nicks[Math.floor(Math.random() * nicks.length)] + Math.floor(10 + Math.random() * 90);
 };
-document.querySelectorAll('#paperSeg button').forEach((b) => {
-  b.onclick = () => { paper = b.dataset.paper; document.querySelectorAll('#paperSeg button').forEach((x) => x.classList.toggle('on', x === b)); };
-});
-document.querySelectorAll('#colorSeg button').forEach((b) => {
-  b.onclick = () => { color = b.dataset.color; document.querySelectorAll('#colorSeg button').forEach((x) => x.classList.toggle('on', x === b)); };
-});
-['dragenter','dragover'].forEach(t => drop.addEventListener(t, e => { e.preventDefault(); drop.classList.add('over'); }));
-['dragleave','drop'].forEach(t => drop.addEventListener(t, e => { e.preventDefault(); drop.classList.remove('over'); }));
-drop.addEventListener('drop', e => addFiles(e.dataTransfer.files));
+
+function fillBindings() {
+  bindingEl.innerHTML = '';
+  for (const b of bindings) {
+    const o = document.createElement('option');
+    o.value = b.id; o.textContent = b.price > 0 ? b.name + '（¥' + b.price.toFixed(2) + '）' : b.name;
+    bindingEl.appendChild(o);
+  }
+  syncBinding();
+}
+function currentBinding() { return bindings.find((b) => b.id === bindingEl.value) || bindings[0]; }
+function syncBinding() {
+  const b = currentBinding();
+  const options = (b && b.options) || [];
+  bindingOptionEl.innerHTML = '';
+  for (const o of options) {
+    const el = document.createElement('option');
+    el.value = o.id; el.textContent = o.price > 0 ? o.name + '（+¥' + o.price.toFixed(2) + '）' : o.name;
+    bindingOptionEl.appendChild(el);
+  }
+  bindingRow.classList.toggle('show', options.length > 0);
+  randomNote.textContent = b && b.randomOption ? '可随机配色，由店员按库存选择' : '';
+  if (b && b.randomOption && options.length) {
+    const random = document.createElement('option');
+    random.value = '__random__'; random.textContent = '随机颜色';
+    random.selected = true;
+    bindingOptionEl.insertBefore(random, bindingOptionEl.firstChild);
+  }
+}
+bindingEl.onchange = syncBinding;
 
 function fmt(n){ if(n>1048576) return (n/1048576).toFixed(2)+' MB'; return Math.max(1,Math.round(n/1024))+' KB'; }
 function extOf(name){ const i=name.lastIndexOf('.'); return i>=0?name.slice(i+1).toUpperCase():'FILE'; }
 function escapeHtml(s){ return String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
 
-function checkContact(){
+function addFiles(files, role) {
+  if (!files || !files.length) return;
+  const contact = checkContact();
+  if (!contact) return;
+  for (const f of files) {
+    cart.push({ uid: 'f' + (++seq), file: f, role: role || 'print', paper: 'A4', color: 'mono', duplex: 'longEdge', pages: null, amount: null, serverId: '', done: false, error: '' });
+  }
+  render();
+}
+
+document.querySelectorAll('#drop').forEach(() => {});
+['dragenter','dragover'].forEach(t => drop.addEventListener(t, e => { e.preventDefault(); }));
+drop.addEventListener('drop', e => { e.preventDefault(); addFiles(e.dataTransfer.files, 'print'); });
+
+function specDefaults(row) {
+  row.duplex = paperDefault[row.paper] || 'longEdge';
+}
+
+function render() {
+  list.innerHTML = cart.map((r, i) => {
+    const f = r.file;
+    const spec = r.role === 'cover' ? '<span class="file-role">封面</span>' : '';
+    const specs = r.role === 'cover'
+      ? '<div class="hintline">封面会随装订一起处理，不需要单独选纸张。</div>'
+      : '<div class="specs">'
+        + '<select data-i="'+i+'" data-k="paper"><option value="A4"'+(r.paper==='A4'?' selected':'')+'>A4</option><option value="A3"'+(r.paper==='A3'?' selected':'')+'>A3</option></select>'
+        + '<select data-i="'+i+'" data-k="color"><option value="mono"'+(r.color==='mono'?' selected':'')+'>黑白</option><option value="color"'+(r.color==='color'?' selected':'')+'>彩色</option></select>'
+        + '<select data-i="'+i+'" data-k="duplex"><option value="simplex"'+(r.duplex==='simplex'?' selected':'')+'>单面</option><option value="longEdge"'+(r.duplex==='longEdge'?' selected':'')+'>双面长边</option><option value="shortEdge"'+(r.duplex==='shortEdge'?' selected':'')+'>双面短边</option></select>'
+        + '</div>';
+    const status = r.error ? '<div class="file-status" style="color:#b4412f">'+escapeHtml(r.error)+'</div>'
+      : r.done ? '<div class="file-status">已到达电脑'+(r.pages!=null?' · '+r.pages+' 页':'')+'</div>'
+      : '<div class="file-status">等待上传</div>';
+    const amount = r.amount != null ? '<div class="file-amount">¥'+Number(r.amount).toFixed(2)+'</div>' : '';
+    return '<div class="file-item">'
+      + '<div class="file-head"><span class="file-role">'+extOf(f.name)+'</span><span class="file-name">'+escapeHtml(f.name)+'</span>'+spec
+      + '<button class="file-remove" type="button" data-remove="'+i+'">移除</button></div>'
+      + specs + status + amount + '</div>';
+  }).join('');
+  list.querySelectorAll('select').forEach((sel) => {
+    sel.onchange = () => {
+      const i = Number(sel.dataset.i); const k = sel.dataset.k;
+      cart[i][k] = sel.value;
+      if (k === 'paper') specDefaults(cart[i]);
+      cart[i].done = false; cart[i].serverId = ''; cart[i].amount = null; cart[i].error = '';
+      render();
+    };
+  });
+  list.querySelectorAll('[data-remove]').forEach((b) => {
+    b.onclick = () => { cart.splice(Number(b.dataset.remove), 1); render(); };
+  });
+}
+
+function checkContact() {
   const nickname = nickEl.value.trim();
   const phone = phoneEl.value.replace(/\\D/g, '');
   if (!nickname) { showError('请先填写昵称，或点「随机」生成一个。'); nickEl.focus(); return null; }
   if (!/^1\\d{10}$/.test(phone)) { showError('手机号需要是 11 位数字，例如 13800138000。'); phoneEl.focus(); return null; }
-  return { nickname, phone, paper, color };
+  return { nickname, phone };
+}
+function showError(msg) { statusEl.className = 'status err'; statusEl.textContent = msg; }
+
+function bindingPayload() {
+  const b = currentBinding();
+  if (!b) return null;
+  const optionId = bindingOptionEl.value || '';
+  return { id: b.id, name: b.name, optionId: optionId === '__random__' ? '' : optionId, random: optionId === '__random__' };
 }
 
-function addFiles(files){
-  if(!files || !files.length) return;
+async function uploadNext() {
+  if (sending) return;
+  const row = cart.find((r) => !r.done && !r.error);
+  if (!row) return;
   const contact = checkContact();
   if (!contact) return;
-  if (submitted) { submitted = false; resultEl.classList.remove('show'); }
-  for(const f of files) queue.push(f);
-  render(); sendNext();
-}
-
-function render(){
-  list.classList.toggle('show', queue.length>0);
-  list.innerHTML = queue.map((f)=>{
-    const state = f._state || '等待传输';
-    const pct = f._pct || 0;
-    return '<div class="file"><div class="ext">'+extOf(f.name)+'</div><div class="meta"><div class="name">'+escapeHtml(f.name)+'</div><div class="sub">'+fmt(f.size)+' · '+state+'</div>'+(pct>0&&pct<100?'<div class="bar"><i style="width:'+pct+'%"></i></div>':'')+'</div></div>';
-  }).join('');
-}
-
-function showError(msg){ statusEl.className='status err'; statusEl.textContent=msg; }
-
-async function sendNext(){
-  if(sending) return;
-  const f = queue.find(x => !x._done && !x._error);
-  if(!f) return;
-  const contact = checkContact();
-  if(!contact) return;
   sending = true;
-  f._state='传输中'; f._pct=1; render();
+  row.error = '';
   const fd = new FormData();
   fd.append('nickname', contact.nickname);
   fd.append('phone', contact.phone);
-  fd.append('paper', contact.paper);
-  fd.append('color', contact.color);
-  fd.append('file', f, f.name);
-  const xhr = new XMLHttpRequest();
-  xhr.open('POST','/api/upload?token='+encodeURIComponent(token));
-  xhr.upload.onprogress = e => { if(e.lengthComputable){ f._pct = Math.max(1,Math.round(e.loaded/e.total*100)); f._state='已传输 '+f._pct+'%'; render(); } };
-  xhr.onload = () => {
-    try {
-      const r = JSON.parse(xhr.responseText || '{}');
-      if(xhr.status===200 && r.ok){
-        f._done=true; f._pct=100; f._state='已到达电脑';
-        statusEl.className='status'; statusEl.textContent='上传完成，等待柜台确认。';
-        showOrder(r.order);
-      } else { throw new Error(r.error || '传输失败'); }
-    }
-    catch(err){ f._error=true; f._state='失败'; showError(err.message); }
-    sending=false; render(); setTimeout(sendNext, 120);
-  };
-  xhr.onerror = () => { f._error=true; f._state='失败'; showError('网络连接中断，请确认手机和电脑在同一 Wi-Fi。'); sending=false; render(); };
-  xhr.send(fd);
+  fd.append('role', row.role);
+  fd.append('paper', row.paper);
+  fd.append('color', row.color);
+  fd.append('duplex', row.duplex);
+  fd.append('file', row.file, row.file.name);
+  try {
+    const res = await fetch('/api/upload?token=' + encodeURIComponent(token), { method: 'POST', body: fd });
+    const data = await res.json();
+    if (!res.ok || !data.ok) throw new Error(data.error || '传输失败');
+    row.done = true; row.serverId = data.file.id; row.pages = data.file.pages; row.amount = data.quote ? data.quote.amount : null;
+    statusEl.className = 'status'; statusEl.textContent = '已上传 ' + cart.filter((r) => r.done).length + ' / ' + cart.length;
+  } catch (err) {
+    row.error = err.message || '上传失败';
+  } finally {
+    sending = false;
+    render();
+    if (cart.some((r) => !r.done && !r.error)) setTimeout(uploadNext, 150);
+    else quote();
+  }
 }
 
-function showOrder(order){
-  if(!order) return;
-  submitted = true;
-  const pages = order.pages || 0;
-  const amount = Number(order.amount || 0).toFixed(2);
-  resultEl.innerHTML = '<div class="row"><span>单号</span><b>'+escapeHtml(order.no||'')+'</b></div>'
-    + '<div class="row"><span>规格</span><b>'+escapeHtml(order.paper||paper)+' · '+(order.color==='color'?'彩色':'黑白')+'</b></div>'
-    + '<div class="row"><span>页数</span><b>'+pages+' 页</b></div>'
-    + '<div class="amount">¥'+amount+'</div>'
-    + '<p class="tip">已发到电脑，等待柜台确认收款后开始打印。<br>请向店员出示单号。</p>';
-  resultEl.classList.add('show');
+async function quote() {
+  const contact = checkContact();
+  if (!contact) return;
+  const items = cart.filter((r) => r.done && r.role !== 'cover').map((r) => ({
+    paper: r.paper, color: r.color, duplex: r.duplex, pages: Number(r.pages) || 1,
+  }));
+  if (!items.length) { showError('还没有已上传的文件。'); return; }
+  try {
+    const res = await fetch('/api/quote?token=' + encodeURIComponent(token), {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ items, binding: bindingPayload() }),
+    });
+    const data = await res.json();
+    if (!res.ok || !data.ok) throw new Error(data.error || '计算失败');
+    renderTotal(data);
+  } catch (err) { showError(err.message || '计算失败'); }
 }
+
+function renderTotal(data) {
+  const rows = (data.items || []).map((it) => '<div class="line"><span>'+it.pages+' 页 · '+it.paper+' '+(it.color==='color'?'彩色':'黑白')+' · '+(it.duplex==='simplex'?'单面':it.duplex==='longEdge'?'双面长边':'双面短边')+'</span><b>¥'+Number(it.amount).toFixed(2)+'</b></div>').join('');
+  const binding = data.binding ? '<div class="line"><span>装订 · '+escapeHtml(data.binding.name)+(data.binding.optionName?'（'+escapeHtml(data.binding.optionName)+'）':'')+'</span><b>¥'+Number(data.binding.price).toFixed(2)+'</b></div>' : '';
+  totalEl.innerHTML = rows + binding
+    + '<div class="line"><span>打印页数合计</span><b>'+data.pages+' 页</b></div>'
+    + '<div class="big">¥'+Number(data.total).toFixed(2)+'</div>'
+    + '<p class="hintline" style="text-align:center">最终以柜台确认为准，价格已包含阶梯优惠。</p>';
+}
+
+document.getElementById('uploadBtn').onclick = async () => {
+  if (!cart.length) return showError('先选择文件。');
+  if (!checkContact()) return;
+  if (!cart.some((r) => !r.done && !r.error)) return quote();
+  uploadNext();
+};
+document.getElementById('quoteBtn').onclick = quote;
+
+fillBindings();
 </script>
 </body>
 </html>`;
 }
 
 class ReceiveServer {
-  constructor({ onFiles, onLog, resolveDir, quote } = {}) {
+  constructor({ onFiles, onLog, resolveDir, quote, getBindings, quoteCart } = {}) {
     this.onFiles = onFiles || (() => {});
     this.onLog = onLog || (() => {});
     this.resolveDir = resolveDir || (() => '');
     this.quote = quote || (async () => null);
+    this.getBindings = getBindings || (() => []);
+    this.quoteCart = quoteCart || (async () => null);
     this.server = null;
     this.port = 0;
     this.token = makeToken();
@@ -364,7 +453,9 @@ class ReceiveServer {
     };
 
     if (req.method === 'GET' && (url.pathname === '/' || url.pathname === '/r' || url.pathname === `/r/${this.token}`)) {
-      return send(200, mobilePage(this.token), 'text/html; charset=utf-8');
+      let bindings = [];
+      try { bindings = this.getBindings() || []; } catch { bindings = []; }
+      return send(200, mobilePage(this.token, bindings), 'text/html; charset=utf-8');
     }
     if (req.method === 'GET' && url.pathname === '/api/status') {
       return send(200, JSON.stringify({ ok: true, running: true, time: Date.now() }), 'application/json; charset=utf-8');
@@ -374,6 +465,23 @@ class ReceiveServer {
         return send(403, JSON.stringify({ ok: false, error: '连接码已失效，请重新扫码。' }), 'application/json; charset=utf-8');
       }
       return this.receive(req, res, send);
+    }
+    if (req.method === 'POST' && url.pathname === '/api/quote') {
+      if (url.searchParams.get('token') !== this.token) {
+        return send(403, JSON.stringify({ ok: false, error: '连接码已失效，请重新扫码。' }), 'application/json; charset=utf-8');
+      }
+      let body = '';
+      req.on('data', (chunk) => { body += chunk.toString('utf8'); if (body.length > 512 * 1024) req.destroy(); });
+      req.on('end', async () => {
+        try {
+          const payload = JSON.parse(body || '{}');
+          const result = await this.quoteCart(payload);
+          send(200, JSON.stringify({ ok: true, ...result }), 'application/json; charset=utf-8');
+        } catch (err) {
+          send(400, JSON.stringify({ ok: false, error: err.message || '计算失败' }), 'application/json; charset=utf-8');
+        }
+      });
+      return undefined;
     }
     return send(404, 'Not found');
   }
@@ -386,7 +494,7 @@ class ReceiveServer {
       return send(400, JSON.stringify({ ok: false, error: '无效的上传请求。' }), 'application/json; charset=utf-8');
     }
     const incoming = [];
-    const meta = { nickname: '', phone: '', paper: 'A4', color: 'mono' };
+    const meta = { nickname: '', phone: '', paper: 'A4', color: 'mono', duplex: '', role: 'print' };
     let rejected = '';
     let pending = 0;
     let parseDone = false;
@@ -413,11 +521,21 @@ class ReceiveServer {
       if (!/^1\d{10}$/.test(phone)) return fail('手机号需要是 11 位数字。');
       if (!['A4', 'A3'].includes(meta.paper)) meta.paper = 'A4';
       if (!['color', 'mono'].includes(meta.color)) meta.color = 'mono';
+      if (!['simplex', 'longEdge', 'shortEdge'].includes(meta.duplex)) {
+        meta.duplex = meta.paper === 'A3' ? 'shortEdge' : 'longEdge';
+      }
+      if (!['print', 'cover'].includes(meta.role)) meta.role = 'print';
 
       if (rejected) return fail(rejected);
       if (!incoming.length) return fail('没有收到文件。');
 
-      const contact = { nickname, phone, paper: meta.paper, color: meta.color };
+      const file = incoming[0];
+      file.requestedPaper = meta.paper;
+      file.requestedColor = meta.color;
+      file.requestedDuplex = meta.duplex;
+      file.role = meta.role;
+
+      const contact = { nickname, phone, paper: meta.paper, color: meta.color, duplex: meta.duplex };
       let order = null;
       try {
         order = await this.quote(incoming, contact);
@@ -429,7 +547,7 @@ class ReceiveServer {
       } catch (err) {
         console.error('[receive] notify failed', err);
       }
-      send(200, JSON.stringify({ ok: true, files: incoming, order, contact }), 'application/json; charset=utf-8');
+      send(200, JSON.stringify({ ok: true, files: incoming, file: incoming[0], order, quote: order, contact }), 'application/json; charset=utf-8');
     };
 
     busboy.on('field', (name, value) => {

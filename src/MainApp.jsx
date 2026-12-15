@@ -557,7 +557,16 @@ export function MainApp() {
       const seq = prev.counters.stackSeq || 1;
       const id = uid('s_');
       targetStackId = id;
-      const title = source === 'receive' ? '手机传输' : `自动整理 ${seq}`;
+      const today = new Date();
+      const pad = (n) => String(n).padStart(2, '0');
+      const dateLabel = `${today.getFullYear()}-${pad(today.getMonth() + 1)}-${pad(today.getDate())}`;
+      let title;
+      if (source === 'receive') {
+        const who = contact?.nickname ? `${contact.nickname}${contact.phone ? ` ${contact.phone}` : ''}` : '手机传输';
+        title = `${who} ${dateLabel}`;
+      } else {
+        title = `自动整理 ${seq}`;
+      }
       const receiveItem = order?.itemId ? items.find((i) => i.id === order.itemId) : null;
       const stack = {
         id,
