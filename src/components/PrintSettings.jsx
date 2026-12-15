@@ -43,7 +43,7 @@ const COLUMNS = [
 ];
 const DEFAULT_WIDTHS = COLUMNS.map((c) => c.width);
 
-export function PrintSettings({ open, state, items, printers, onClose, onUpdateItem, onAddItem, onDeleteItem, onDuplicateItem, onRenameScheme, onNewScheme, onDeleteScheme, onSwitchScheme, onImport, onOpenPreferences, onUpdateSettings, notify }) {
+export function PrintSettings({ open, state, items, printers, priceUnlocked = true, onRequireUnlock, onClose, onUpdateItem, onAddItem, onDeleteItem, onDuplicateItem, onRenameScheme, onNewScheme, onDeleteScheme, onSwitchScheme, onImport, onOpenPreferences, onUpdateSettings, notify }) {
   const [selected, setSelected] = useState(new Set());
   const [tierItem, setTierItem] = useState(null);
   const [colWidths, setColWidths] = useState(() => Array.isArray(state.settings.printColumnWidths) && state.settings.printColumnWidths.length === COLUMNS.length ? state.settings.printColumnWidths : DEFAULT_WIDTHS);
@@ -244,7 +244,13 @@ export function PrintSettings({ open, state, items, printers, onClose, onUpdateI
                     min="0"
                     step="0.01"
                     value={item.price}
-                    onChange={(e) => onUpdateItem?.(item.id, { price: Math.max(0, Number(e.target.value) || 0) })}
+                    readOnly={!priceUnlocked}
+                    onFocus={() => { if (!priceUnlocked) onRequireUnlock?.(() => {}); }}
+                    onChange={(e) => {
+                      const value = Math.max(0, Number(e.target.value) || 0);
+                      if (!priceUnlocked && onRequireUnlock) { onRequireUnlock(() => onUpdateItem?.(item.id, { price: value })); return; }
+                      onUpdateItem?.(item.id, { price: value });
+                    }}
                   />
                 </td>
                 <td>
@@ -252,10 +258,13 @@ export function PrintSettings({ open, state, items, printers, onClose, onUpdateI
                     type="button"
                     className={`row-op row-op-text tier-btn ${priceModeOf(item) !== 'flat' || item.amountDiscount?.enabled ? 'on' : ''}`}
                     title={tierSummary(item) || '设置数量阶梯与满额折扣'}
-                    onClick={() => setTierItem(item)}
+                    onClick={() => {
+                      if (!priceUnlocked && onRequireUnlock) { onRequireUnlock(() => setTierItem(item)); return; }
+                      setTierItem(item);
+                    }}
                   >
                     {priceModeOf(item) === 'flat' && !item.amountDiscount?.enabled
-                      ? '设置'
+                      ? (priceUnlocked ? '设置' : '🔒 设置')
                       : `${normalizeTiers(item.tiers).length || 0} 档${item.amountDiscount?.enabled ? ' + 折扣' : ''}`}
                   </button>
                 </td>

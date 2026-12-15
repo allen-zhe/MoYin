@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { FolderOpen, Keyboard, Monitor, Smartphone, Info, ExternalLink, Github, PlugZap, Plus, Trash2 } from 'lucide-react';
 import { Modal, Toggle, Button, Select } from './ui.jsx';
 import { APP_NAME, APP_NAME_EN, APP_VERSION, GITHUB_ISSUES_URL, GITHUB_URL, LICENSE_NAME, UPSTREAM_NOTE } from '../lib/constants.js';
@@ -15,14 +15,18 @@ function Row({ label, hint, children }) {
   );
 }
 
-export function AppSettings({ open, settings, receive, onClose, onChange, onPickDir, onPickReceiveDir, onOpenReceive, onOpenLabel, notify }) {
-  const [anchor, setAnchor] = useState('print');
+export function AppSettings({ open, settings, receive, initialAnchor, priceUnlocked, security, onOpenPrintSettings, onOpenSecurity, onRequireUnlock, onClose, onChange, onPickDir, onPickReceiveDir, onOpenReceive, onOpenLabel, notify }) {
+  const [anchor, setAnchor] = useState(initialAnchor || 'price');
+  useEffect(() => {
+    if (open) setAnchor(initialAnchor || 'price');
+  }, [open, initialAnchor]);
   const update = (patch) => onChange?.({ ...settings, ...patch });
   const sections = [
+    { id: 'price', label: '打印价格与项目' },
+    { id: 'binding', label: '装订与封面' },
     { id: 'print', label: '打印与归档' },
     { id: 'shortcut', label: '快捷键与启动' },
     { id: 'receive', label: '手机传输' },
-    { id: 'binding', label: '装订与封面' },
     { id: 'erp', label: 'ERP 接口（预留）' },
     { id: 'about', label: '开源与关于' },
   ];
@@ -36,6 +40,37 @@ export function AppSettings({ open, settings, receive, onClose, onChange, onPick
           ))}
         </nav>
         <div className="settings-content">
+          {anchor === 'price' ? (
+            <>
+              <h4>打印价格与项目</h4>
+              <p className="settings-callout">
+                价格表已经收进设置里。单价、阶梯价、满额折扣与装订价格受密码保护；纸张、颜色、双面、方向等打印选项可以自由修改。
+              </p>
+              <Row label="价格表" hint={securityLocked ? '已锁定，需要密码' : '可查看与修改'}>
+                <Button
+                  variant="primary"
+                  size="sm"
+                  onClick={() => {
+                    if (securityLocked) onRequireUnlock?.(() => onOpenPrintSettings?.());
+                    else onOpenPrintSettings?.();
+                  }}
+                >
+                  打开价格表
+                </Button>
+              </Row>
+              <Row
+                label="价格修改密码"
+                hint={security?.enabled && security?.credential
+                  ? '已开启：修改单价/阶梯/装订需要密码'
+                  : '未开启：任何人都能改价格'}
+              >
+                <Button variant="ghost" size="sm" onClick={onOpenSecurity}>
+                  {security?.enabled && security?.credential ? '修改 / 关闭' : '设置密码'}
+                </Button>
+              </Row>
+            </>
+          ) : null}
+
           {anchor === 'print' ? (
             <>
               <h4>打印后处理</h4>
@@ -123,6 +158,13 @@ export function AppSettings({ open, settings, receive, onClose, onChange, onPick
           ) : null}
 
           {anchor === 'binding' ? (
+            securityLocked ? (
+              <>
+                <h4>装订与封面</h4>
+                <p className="settings-callout">装订方式与价格受密码保护，解锁后可编辑。</p>
+                <Button variant="primary" size="sm" onClick={() => onRequireUnlock?.(() => {})}>解锁设置</Button>
+              </>
+            ) : (
             <>
               <h4>装订方式与价格</h4>
               <p className="settings-callout">
@@ -203,6 +245,7 @@ export function AppSettings({ open, settings, receive, onClose, onChange, onPick
                 添加装订方式
               </Button>
             </>
+            )
           ) : null}
 
           {anchor === 'erp' ? (

@@ -3,6 +3,10 @@
 ; Create the per-user data directory and try to ensure the Windows print
 ; spooler is running. This is best-effort and never blocks the installer.
 
+!macro customHeader
+  BrandingText "墨印 MoPrint · 本地打印工作台"
+!macroend
+
 !macro customInstall
   CreateDirectory "$APPDATA\moprint"
   CreateDirectory "$APPDATA\moprint\received"

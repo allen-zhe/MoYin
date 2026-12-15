@@ -59,6 +59,7 @@ function createDefaultState() {
       labelPosition: 'center',
       labelShopName: '墨印',
       labelFooter: '扫码查看订单 · 凭单取件',
+      security: { enabled: false, credential: null, questions: [], onboardingDone: false },
       bindings: [
         { id: 'none', name: '不装订', price: 0, options: [] },
         { id: 'staple', name: '订书机', price: 1, options: [] },

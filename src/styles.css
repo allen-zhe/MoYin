@@ -474,6 +474,8 @@ input, textarea { user-select: text; }
 .binding-option { display: flex; gap: 6px; align-items: center; }
 .binding-option input.control { flex: 1; min-width: 100px; }
 .file-spec-badge { display: inline-flex; align-items: center; padding: 1px 6px; border-radius: 6px; background: #eef3ea; color: #2e6a3f; font-size: 8.5px; }
+.password-gate { display: flex; flex-direction: column; gap: 8px; }
+.password-error { margin: 0 0 4px; padding: 7px 9px; border-radius: 8px; background: #fdf0ee; color: #b4412f; font-size: 9.5px; }
 .quick-copy-chips { display: flex; gap: 2px; }
 .quick-copy-chips button { width: 22px; height: 25px; border: 1px solid #e5ded5; background: #fff; border-radius: 5px; color: #7b756c; font-size: 9px; }
 .quick-copy-chips button.active { background: #e9f5e5; color: #246235; border-color: #b7d6b3; }

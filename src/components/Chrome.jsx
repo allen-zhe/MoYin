@@ -18,7 +18,7 @@ export function TitleBar({ version }) {
       <div className="titlebar-brand">
         <Logo size={19} />
         <span>墨印</span>
-        <span className="titlebar-ver">V{version || '1.5.0'}</span>
+        <span className="titlebar-ver">V{version || '1.5.1'}</span>
       </div>
       <div className="titlebar-actions" onDoubleClick={(e) => e.stopPropagation()}>
         <button type="button" aria-label="最小化" title="最小化" onClick={() => window.cloudPrint.window.minimize()}>
@@ -73,9 +73,9 @@ export function Header({
           {watchActive ? '监听中' : '监听文件夹'}
           <i className={`status-dot ${watchActive ? 'on' : ''}`} />
         </button>
-        <button type="button" className="soft-btn" onClick={onOpenPrintSettings} title="管理打印设置、价格方案与打印机">
-          <Printer size={17} strokeWidth={1.8} />
-          打印设置
+        <button type="button" className="soft-btn" onClick={onOpenPrintSettings} title="设置：价格、打印选项、装订、手机传输等">
+          <Settings2 size={17} strokeWidth={1.8} />
+          设置
         </button>
         <button type="button" className="soft-btn" onClick={onOpenLabelSettings} title="管理标签打印机、纸张与位置">
           <Tags size={17} strokeWidth={1.8} />

@@ -11,6 +11,7 @@ import { PrintSettings } from './components/PrintSettings.jsx';
 import { LabelSettings } from './components/LabelSettings.jsx';
 import { AppSettings } from './components/AppSettings.jsx';
 import { UpdateDialog } from './components/UpdateDialog.jsx';
+import { PasswordGate } from './components/PasswordGate.jsx';
 import { AmountStats } from './components/AmountStats.jsx';
 import { NewStackDialog } from './components/NewStackDialog.jsx';
 import { ReceiveDialog } from './components/ReceiveDialog.jsx';
@@ -63,6 +64,9 @@ export function MainApp() {
   const [defaultLocation, setDefaultLocation] = useState('');
   const [customerPrompt, setCustomerPrompt] = useState(null);
   const [updateInfo, setUpdateInfo] = useState(null);
+  const [priceUnlocked, setPriceUnlocked] = useState(false);
+  const [gate, setGate] = useState(null);
+  const pendingActionRef = useRef(null);
   const [imposition, setImposition] = useState(null);
 
   const stateRef = useRef(null);
@@ -620,6 +624,36 @@ export function MainApp() {
     setDialog(null);
     notify('堆叠已创建，可以把文件拖到卡片上');
   }
+
+  const security = state?.settings?.security || {};
+  const securityHasPassword = !!(security.enabled && security.credential?.hash);
+  const priceLocked = securityHasPassword && !priceUnlocked;
+
+  function requireUnlock(action) {
+    if (!priceLocked) { action?.(); return; }
+    pendingActionRef.current = action || null;
+    setGate({ mode: 'unlock' });
+  }
+
+  function saveSecurity(patch) {
+    updateSettings({ security: { ...(stateRef.current?.settings?.security || security), ...patch } });
+    setPriceUnlocked(!!patch.enabled);
+  }
+
+  function closeGate() {
+    if (gate?.mode === 'setup') {
+      updateSettings({ security: { ...(stateRef.current?.settings?.security || security), onboardingDone: true } });
+    }
+    setGate(null);
+  }
+
+  useEffect(() => {
+    if (!state) return;
+    if (security.onboardingDone) return;
+    if (gate) return;
+    setGate({ mode: 'setup' });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state?.settings?.security?.onboardingDone]);
 
   function updateSettings(patch) {
     const prevSettings = stateRef.current?.settings || state.settings;
@@ -1315,7 +1349,7 @@ export function MainApp() {
         search={search} setSearch={setSearch} watchDir={state.settings.watchDir}
         watchActive={!!state.settings.watchDir && !state.settings.watchPaused}
         onPickDirectory={pickDirectory}
-        onOpenPrintSettings={() => setDialog('print')} onOpenLabelSettings={() => setDialog('label')}
+        onOpenPrintSettings={() => { setSettingsAnchor('price'); setDialog('settings'); }} onOpenLabelSettings={() => setDialog('label')}
         alwaysOnTop={state.settings.alwaysOnTop} onToggleAlwaysOnTop={(v) => updateSettings({ alwaysOnTop: v })}
         onOpenReceive={() => setDialog('receive')} receiveRunning={receive.running || state.settings.receiveEnabled}
         version={boot.version}
@@ -1488,6 +1522,7 @@ export function MainApp() {
       <PrintSettings
         open={dialog === 'print'} state={state} items={items} printers={printers}
         onClose={() => setDialog(null)}
+        priceUnlocked={priceUnlocked} onRequireUnlock={requireUnlock}
         onUpdateItem={patchSchemeItem} onAddItem={addSchemeItem} onDeleteItem={deleteSchemeItem}
         onDuplicateItem={duplicateSchemeItem} onRenameScheme={renameScheme}
         onNewScheme={newScheme} onDeleteScheme={deleteScheme} onSwitchScheme={switchScheme}
@@ -1502,7 +1537,15 @@ export function MainApp() {
 
       <AppSettings
         open={dialog === 'settings'} settings={state.settings} receive={receive}
-        onClose={() => setDialog(null)} onChange={updateSettings}
+        initialAnchor={settingsAnchor || 'price'}
+        priceUnlocked={priceUnlocked} security={security}
+        onOpenSecurity={() => setGate({ mode: 'manage' })}
+        onRequireUnlock={requireUnlock}
+        onOpenPrintSettings={() => {
+          if (priceLocked) requireUnlock(() => setDialog('print'));
+          else setDialog('print');
+        }}
+        onClose={() => { setDialog(null); setSettingsAnchor(null); }} onChange={updateSettings}
         onPickDir={async () => {
           const dir = await window.cloudPrint.pickFolder({ defaultPath: state.settings.watchDir || boot.paths?.documents });
           if (dir) updateSettings({ watchDir: dir });
@@ -1510,6 +1553,21 @@ export function MainApp() {
         onPickReceiveDir={pickReceiveDirectory}
         onOpenReceive={() => setDialog('receive')} onOpenLabel={() => setDialog('label')}
         notify={notify}
+      />
+
+      <PasswordGate
+        open={!!gate}
+        mode={gate?.mode || 'unlock'}
+        security={security}
+        allowSkip={gate?.mode === 'setup'}
+        onClose={closeGate}
+        onUnlock={() => {
+          setPriceUnlocked(true);
+          const action = pendingActionRef.current;
+          pendingActionRef.current = null;
+          action?.();
+        }}
+        onSave={saveSecurity}
       />
 
       <UpdateDialog
