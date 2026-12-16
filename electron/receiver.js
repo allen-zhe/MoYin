@@ -11,6 +11,12 @@ const ALLOWED_EXT = new Set([
   '.pdf', '.jpg', '.jpeg', '.png', '.webp', '.bmp', '.gif', '.tif', '.tiff', '.txt',
   '.doc', '.docx', '.rtf', '.xls', '.xlsx', '.xlsm', '.csv', '.ppt', '.pptx', '.pptm',
 ]);
+const IMAGE_EXT = new Set(['.jpg', '.jpeg', '.png', '.webp', '.bmp', '.gif', '.tif', '.tiff']);
+
+function isImageExt(ext) {
+  const value = String(ext || '').toLowerCase();
+  return IMAGE_EXT.has(value) || IMAGE_EXT.has(`.${value}`);
+}
 
 const NICKS = ['小墨', '云朵', '青柠', '阿印', '小鹿', '木木', '星野', '橙子', '纸飞机', '小满'];
 const PAPER_DEFAULT_DUPLEX = { A4: 'longEdge', A3: 'shortEdge' };
@@ -81,10 +87,11 @@ function mobilePage(token, bindings) {
   .drop h2{font-size:15px;margin:0 0 6px}
   .drop p{font-size:12px;color:#7b746c;line-height:1.6;margin:0 0 12px}
   .actions{display:flex;gap:10px;justify-content:center;flex-wrap:wrap}
-  .btn{border:0;border-radius:13px;background:linear-gradient(180deg,#3d9556,#23723e);color:#fff;font-weight:700;font-size:15px;padding:12px 20px;box-shadow:0 10px 22px rgba(37,112,62,.24)}
+  .btn{border:0;border-radius:13px;background:linear-gradient(180deg,#3d9556,#23723e);color:#fff;font-weight:700;font-size:15px;padding:12px 20px;box-shadow:0 10px 22px rgba(37,112,62,.24);display:inline-flex;align-items:center;justify-content:center;cursor:pointer;text-decoration:none}
   .btn.ghost{background:#fff;color:#315a3c;border:1px solid #dfe7dc;box-shadow:none}
   .btn.small{padding:9px 14px;font-size:13px}
   .btn:disabled{opacity:.5}
+  .file-input{position:absolute;width:1px;height:1px;opacity:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
   .file-item{border:1px solid #eee7df;border-radius:14px;padding:10px;margin-bottom:9px;background:#fbfaf8}
   .file-head{display:flex;align-items:center;gap:8px;margin-bottom:9px}
   .file-name{flex:1;min-width:0;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -92,6 +99,7 @@ function mobilePage(token, bindings) {
   .file-remove{border:0;background:transparent;color:#b06a5a;font-size:12px}
   .specs{display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px}
   .specs select{width:100%;height:38px;border:1px solid #e4ddd4;border-radius:10px;background:#fff;font-size:12px;color:#3f3a33}
+  .spec-fixed{display:flex;align-items:center;justify-content:center;height:38px;border:1px solid #e4ddd4;border-radius:10px;background:#f5f2ed;font-size:12px;color:#8a837b}
   .hintline{font-size:10.5px;color:#9a9187;margin:8px 0 0;line-height:1.6}
   .file-status{font-size:11px;color:#8a837b;margin-top:6px}
   .file-amount{font-size:12px;color:#1f6b3a;font-weight:700;margin-top:4px}
@@ -117,16 +125,16 @@ function mobilePage(token, bindings) {
   </div>
 
   <div class="card">
-    <p class="sec-title">1. 取件信息</p>
+    <p class="sec-title">1. 取件信息（上传并打印时必填）</p>
     <div class="field">
-      <label>昵称（必填）</label>
+      <label>昵称（上传时必填）</label>
       <div class="with-btn">
         <input id="nickname" maxlength="20" placeholder="例如：小墨">
         <button class="mini" id="randNick" type="button">随机</button>
       </div>
     </div>
     <div class="field" style="margin-bottom:0">
-      <label>手机号（必填，11 位）</label>
+      <label>手机号（上传时必填，11 位）</label>
       <input id="phone" inputmode="numeric" maxlength="11" placeholder="用于取件联系">
     </div>
   </div>
@@ -135,13 +143,13 @@ function mobilePage(token, bindings) {
     <p class="sec-title">2. 上传文件并选择规格</p>
     <div class="drop" id="drop">
       <h2>选择文件</h2>
-      <p>支持 PDF、图片、Word / Excel / PPT<br>上传后仍可逐个修改规格</p>
+      <p>支持 PDF、图片、Word / Excel / PPT；点「选择文件」打开手机文件管理器。<br>可先选文件，上传并打印时再填写取件信息。</p>
       <div class="actions">
-        <button class="btn" id="pick" type="button">选择文件</button>
+        <label class="btn" for="file">选择文件</label>
         <button class="btn ghost" id="camera" type="button">拍照扫描</button>
         <button class="btn ghost" id="coverPick" type="button">上传封面</button>
       </div>
-      <input type="file" id="file" multiple hidden accept=".pdf,.doc,.docx,.rtf,.xls,.xlsx,.xlsm,.csv,.ppt,.pptx,.pptm,.jpg,.jpeg,.png,.webp,.bmp,.gif,.tif,.tiff,.txt">
+      <input type="file" id="file" multiple class="file-input" aria-label="选择文件">
       <input type="file" id="photo" accept="image/*" capture="environment" hidden>
       <input type="file" id="coverFile" accept="image/*,.pdf" hidden>
     </div>
@@ -188,8 +196,8 @@ const totalEl = document.getElementById('total');
 let cart = [];
 let sending = false;
 let seq = 0;
+const imageExt = new Set(['jpg','jpeg','png','webp','bmp','gif','tif','tiff']);
 
-document.getElementById('pick').onclick = () => fileInput.click();
 document.getElementById('camera').onclick = () => photoInput.click();
 document.getElementById('coverPick').onclick = () => coverInput.click();
 fileInput.onchange = () => addFiles(fileInput.files, 'print');
@@ -231,14 +239,16 @@ bindingEl.onchange = syncBinding;
 
 function fmt(n){ if(n>1048576) return (n/1048576).toFixed(2)+' MB'; return Math.max(1,Math.round(n/1024))+' KB'; }
 function extOf(name){ const i=name.lastIndexOf('.'); return i>=0?name.slice(i+1).toUpperCase():'FILE'; }
+function isImageName(name){ return imageExt.has(String(extOf(name)).toLowerCase()); }
+function isImageRow(row){ return row.role !== 'cover' && isImageName(row.file.name); }
 function escapeHtml(s){ return String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
 
 function addFiles(files, role) {
   if (!files || !files.length) return;
-  const contact = checkContact();
-  if (!contact) return;
   for (const f of files) {
-    cart.push({ uid: 'f' + (++seq), file: f, role: role || 'print', paper: 'A4', color: 'mono', duplex: 'longEdge', pages: null, amount: null, serverId: '', done: false, error: '' });
+    const itemRole = role || 'print';
+    const image = itemRole !== 'cover' && isImageName(f.name);
+    cart.push({ uid: 'f' + (++seq), file: f, role: itemRole, paper: 'A4', color: 'mono', duplex: image ? 'simplex' : 'longEdge', pages: image ? 1 : null, amount: null, serverId: '', done: false, error: '' });
   }
   render();
 }
@@ -248,19 +258,24 @@ document.querySelectorAll('#drop').forEach(() => {});
 drop.addEventListener('drop', e => { e.preventDefault(); addFiles(e.dataTransfer.files, 'print'); });
 
 function specDefaults(row) {
+  if (row.role === 'cover') return;
+  if (isImageRow(row)) { row.duplex = 'simplex'; return; }
   row.duplex = paperDefault[row.paper] || 'longEdge';
 }
 
 function render() {
   list.innerHTML = cart.map((r, i) => {
     const f = r.file;
+    const image = isImageRow(r);
     const spec = r.role === 'cover' ? '<span class="file-role">封面</span>' : '';
     const specs = r.role === 'cover'
       ? '<div class="hintline">封面会随装订一起处理，不需要单独选纸张。</div>'
       : '<div class="specs">'
         + '<select data-i="'+i+'" data-k="paper"><option value="A4"'+(r.paper==='A4'?' selected':'')+'>A4</option><option value="A3"'+(r.paper==='A3'?' selected':'')+'>A3</option></select>'
         + '<select data-i="'+i+'" data-k="color"><option value="mono"'+(r.color==='mono'?' selected':'')+'>黑白</option><option value="color"'+(r.color==='color'?' selected':'')+'>彩色</option></select>'
-        + '<select data-i="'+i+'" data-k="duplex"><option value="simplex"'+(r.duplex==='simplex'?' selected':'')+'>单面</option><option value="longEdge"'+(r.duplex==='longEdge'?' selected':'')+'>双面长边</option><option value="shortEdge"'+(r.duplex==='shortEdge'?' selected':'')+'>双面短边</option></select>'
+        + (image
+          ? '<div class="spec-fixed">单面</div>'
+          : '<select data-i="'+i+'" data-k="duplex"><option value="simplex"'+(r.duplex==='simplex'?' selected':'')+'>单面</option><option value="longEdge"'+(r.duplex==='longEdge'?' selected':'')+'>双面长边</option><option value="shortEdge"'+(r.duplex==='shortEdge'?' selected':'')+'>双面短边</option></select>')
         + '</div>';
     const status = r.error ? '<div class="file-status" style="color:#b4412f">'+escapeHtml(r.error)+'</div>'
       : r.done ? '<div class="file-status">已到达电脑'+(r.pages!=null?' · '+r.pages+' 页':'')+'</div>'
@@ -329,17 +344,33 @@ async function uploadNext() {
     sending = false;
     render();
     if (cart.some((r) => !r.done && !r.error)) setTimeout(uploadNext, 150);
-    else quote();
+    else if (!cart.some((r) => r.role !== 'cover' && !r.done)) quote();
+  }
+}
+
+async function estimatePages() {
+  for (const r of cart) {
+    if (r.role === 'cover' || r.pages != null) continue;
+    const fd = new FormData();
+    fd.append('uid', r.uid);
+    fd.append('paper', r.paper);
+    fd.append('color', r.color);
+    fd.append('duplex', r.duplex);
+    fd.append('file', r.file, r.file.name);
+    const res = await fetch('/api/estimate?token=' + encodeURIComponent(token), { method: 'POST', body: fd });
+    const data = await res.json();
+    if (!res.ok || !data.ok) throw new Error(data.error || '无法读取文件页数');
+    r.pages = Math.max(1, Number(data.pages) || 1);
   }
 }
 
 async function quote() {
-  const contact = checkContact();
-  if (!contact) return;
-  const items = cart.filter((r) => r.done && r.role !== 'cover').map((r) => ({
-    paper: r.paper, color: r.color, duplex: r.duplex, pages: Number(r.pages) || 1,
+  const rows = cart.filter((r) => r.role !== 'cover' && r.pages != null);
+  if (!rows.length) { showError('先选择文件。'); return; }
+  const items = rows.map((r) => ({
+    uid: r.uid, paper: r.paper, color: r.color, duplex: r.duplex,
+    pages: Number(r.pages) || 1, image: isImageRow(r),
   }));
-  if (!items.length) { showError('还没有已上传的文件。'); return; }
   try {
     const res = await fetch('/api/quote?token=' + encodeURIComponent(token), {
       method: 'POST',
@@ -348,8 +379,27 @@ async function quote() {
     });
     const data = await res.json();
     if (!res.ok || !data.ok) throw new Error(data.error || '计算失败');
+    if (Array.isArray(data.items)) rows.forEach((r, i) => { if (data.items[i]) r.amount = data.items[i].amount; });
+    render();
     renderTotal(data);
+    statusEl.className = 'status'; statusEl.textContent = '价格已更新';
   } catch (err) { showError(err.message || '计算失败'); }
+}
+
+let quoting = false;
+async function showQuote() {
+  if (quoting || sending) return;
+  if (!cart.some((r) => r.role !== 'cover')) return showError('先选择文件。');
+  quoting = true;
+  statusEl.className = 'status'; statusEl.textContent = '正在计算价格…';
+  try {
+    await estimatePages();
+    await quote();
+  } catch (err) {
+    showError(err.message || '计算失败');
+  } finally {
+    quoting = false;
+  }
 }
 
 function renderTotal(data) {
@@ -363,11 +413,12 @@ function renderTotal(data) {
 
 document.getElementById('uploadBtn').onclick = async () => {
   if (!cart.length) return showError('先选择文件。');
+  if (quoting) return;
   if (!checkContact()) return;
-  if (!cart.some((r) => !r.done && !r.error)) return quote();
+  if (!cart.some((r) => !r.done && !r.error)) { await quote(); return; }
   uploadNext();
 };
-document.getElementById('quoteBtn').onclick = quote;
+document.getElementById('quoteBtn').onclick = showQuote;
 
 fillBindings();
 </script>
@@ -466,6 +517,12 @@ class ReceiveServer {
       }
       return this.receive(req, res, send);
     }
+    if (req.method === 'POST' && url.pathname === '/api/estimate') {
+      if (url.searchParams.get('token') !== this.token) {
+        return send(403, JSON.stringify({ ok: false, error: '连接码已失效，请重新扫码。' }), 'application/json; charset=utf-8');
+      }
+      return this.estimate(req, res, send);
+    }
     if (req.method === 'POST' && url.pathname === '/api/quote') {
       if (url.searchParams.get('token') !== this.token) {
         return send(403, JSON.stringify({ ok: false, error: '连接码已失效，请重新扫码。' }), 'application/json; charset=utf-8');
@@ -484,6 +541,111 @@ class ReceiveServer {
       return undefined;
     }
     return send(404, 'Not found');
+  }
+
+  estimate(req, res, send) {
+    let busboy;
+    try {
+      busboy = Busboy({ headers: req.headers, defParamCharset: 'utf8', limits: { files: 1, fileSize: 200 * 1024 * 1024 } });
+    } catch (err) {
+      return send(400, JSON.stringify({ ok: false, error: '无效的估价请求。' }), 'application/json; charset=utf-8');
+    }
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moprint-quote-'));
+    const meta = { uid: '', paper: 'A4', color: 'mono', duplex: 'longEdge' };
+    let target = '';
+    let original = '';
+    let ext = '';
+    let size = 0;
+    let rejected = '';
+    let pending = 0;
+    let parseDone = false;
+    let responded = false;
+
+    const cleanup = () => {
+      try { fs.rmSync(dir, { recursive: true, force: true }); } catch { /* ignore */ }
+    };
+
+    const respond = async () => {
+      if (!parseDone || pending > 0 || responded) return;
+      responded = true;
+      try {
+        if (rejected) return send(400, JSON.stringify({ ok: false, error: rejected }), 'application/json; charset=utf-8');
+        if (!target) return send(400, JSON.stringify({ ok: false, error: '没有收到文件。' }), 'application/json; charset=utf-8');
+        const paper = ['A4', 'A3'].includes(meta.paper) ? meta.paper : 'A4';
+        const color = ['color', 'mono'].includes(meta.color) ? meta.color : 'mono';
+        const duplex = isImageExt(ext)
+          ? 'simplex'
+          : (['simplex', 'longEdge', 'shortEdge'].includes(meta.duplex) ? meta.duplex : (paper === 'A3' ? 'shortEdge' : 'longEdge'));
+        const file = {
+          id: crypto.randomUUID(),
+          name: original,
+          path: target,
+          size,
+          ext: ext.replace('.', ''),
+          receivedAt: Date.now(),
+          source: 'estimate',
+          role: 'print',
+          requestedPaper: paper,
+          requestedColor: color,
+          requestedDuplex: duplex,
+        };
+        const quote = await this.quote([file], { nickname: '', phone: '', paper, color, duplex });
+        const pages = Math.max(1, Number(quote?.items?.[0]?.pages ?? file.pages) || 1);
+        send(200, JSON.stringify({ ok: true, uid: meta.uid, pages, paper, color, duplex }), 'application/json; charset=utf-8');
+      } catch (err) {
+        send(400, JSON.stringify({ ok: false, error: err.message || '计算失败' }), 'application/json; charset=utf-8');
+      } finally {
+        cleanup();
+      }
+    };
+
+    busboy.on('field', (name, value) => {
+      if (Object.prototype.hasOwnProperty.call(meta, name)) meta[name] = String(value || '').slice(0, 40);
+    });
+    busboy.on('file', (_field, stream, info) => {
+      const originalName = safeName(info.filename || 'file');
+      const fileExt = path.extname(originalName).toLowerCase();
+      if (target) {
+        stream.resume();
+        return;
+      }
+      if (!ALLOWED_EXT.has(fileExt)) {
+        rejected = `不支持的文件类型：${fileExt || '未知'}`;
+        stream.resume();
+        return;
+      }
+      original = originalName;
+      ext = fileExt;
+      target = path.join(dir, originalName);
+      pending += 1;
+      let finished = false;
+      const done = () => {
+        if (finished) return;
+        finished = true;
+        pending -= 1;
+        respond();
+      };
+      const out = fs.createWriteStream(target);
+      stream.on('data', (chunk) => { size += chunk.length; });
+      stream.on('limit', () => { rejected = '文件超过 200 MB 限制。'; });
+      stream.pipe(out);
+      out.on('finish', done);
+      out.on('error', (err) => {
+        rejected = err.message;
+        done();
+      });
+    });
+    busboy.on('filesLimit', () => { rejected = '一次只能估价一个文件。'; });
+    busboy.on('finish', () => {
+      parseDone = true;
+      respond();
+    });
+    busboy.on('error', (err) => {
+      rejected = err.message;
+      parseDone = true;
+      respond();
+    });
+    req.pipe(busboy);
   }
 
   receive(req, res, send) {
@@ -530,6 +692,7 @@ class ReceiveServer {
       if (!incoming.length) return fail('没有收到文件。');
 
       const file = incoming[0];
+      if (meta.role !== 'cover' && isImageExt(file.ext)) meta.duplex = 'simplex';
       file.requestedPaper = meta.paper;
       file.requestedColor = meta.color;
       file.requestedDuplex = meta.duplex;

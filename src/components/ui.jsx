@@ -42,7 +42,7 @@ export function Toggle({ checked, onChange, label, disabled = false }) {
   );
 }
 
-export function Modal({ open, title, subtitle, onClose, children, footer, size = 'md', className = '', closeLabel = '关闭' }) {
+export function Modal({ open, title, subtitle, onClose, children, footer, size = 'md', className = '', closeLabel = '关闭', closeOnOverlay = true }) {
   const panelRef = useRef(null);
   useEffect(() => {
     if (!open) return undefined;
@@ -55,7 +55,7 @@ export function Modal({ open, title, subtitle, onClose, children, footer, size =
 
   if (!open) return null;
   return (
-    <div className="overlay" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose?.(); }}>
+    <div className="overlay" onMouseDown={(e) => { if (closeOnOverlay && e.target === e.currentTarget) onClose?.(); }}>
       <div ref={panelRef} role="dialog" aria-modal="true" aria-label={title} className={`modal modal-${size} ${className}`}>
         <div className="modal-head">
           <div>

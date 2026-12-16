@@ -420,9 +420,13 @@ input, textarea { user-select: text; }
 .detail-file { border: 1px solid #e5ded6; border-radius: 11px; background: #fff; padding: 8px; display: flex; flex-direction: column; gap: 6px; cursor: pointer; transition: .15s; min-width: 0; }
 .detail-file:hover { border-color: #c9dcc6; box-shadow: 0 7px 18px rgba(58,45,32,.06); }
 .detail-file.selected { border-color: #8ebd90; box-shadow: 0 0 0 2px rgba(74,143,82,.1); }
+.detail-file.spec-ok { border-color: #9fcfa2; }
+.detail-file.spec-bad { border-color: #e5a29a; box-shadow: 0 0 0 2px rgba(211,74,61,.08); }
 .detail-file-top { display: flex; align-items: center; gap: 5px; min-width: 0; }
 .check-dot { width: 15px; height: 15px; border: 1px solid #d8d1c8; border-radius: 5px; background: #fff; display: grid; place-items: center; color: #fff; flex: none; }
 .check-dot.on { background: #3e8a50; border-color: #3e8a50; }
+.check-dot.ok { background: #2f8f4a; border-color: #2f8f4a; }
+.check-dot.bad { background: #d34a3d; border-color: #d34a3d; }
 .detail-file-name { flex: 1; font-size: 9.5px; color: #5d5851; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .detail-file-remove { border: 0; background: transparent; color: #c3bbb1; width: 18px; padding: 0; }
 .detail-file-remove:hover { color: #b14734; }
@@ -474,6 +478,12 @@ input, textarea { user-select: text; }
 .binding-option { display: flex; gap: 6px; align-items: center; }
 .binding-option input.control { flex: 1; min-width: 100px; }
 .file-spec-badge { display: inline-flex; align-items: center; padding: 1px 6px; border-radius: 6px; background: #eef3ea; color: #2e6a3f; font-size: 8.5px; }
+.detail-file.spec-ok .file-spec-badge { background: #eaf5e9; color: #28683a; }
+.detail-file.spec-bad .file-spec-badge { background: #fdecea; color: #b24032; }
+.spec-warning-list { display: flex; flex-direction: column; gap: 8px; }
+.spec-warning-row { border: 1px solid #efd3ce; background: #fff7f5; border-radius: 10px; padding: 9px 11px; display: flex; flex-direction: column; gap: 3px; font-size: 10.5px; color: #6d5c55; }
+.spec-warning-row b { color: #3b332d; font-size: 11.5px; overflow-wrap: anywhere; }
+.spec-warning-note { margin: 12px 0 0; font-size: 10px; line-height: 1.7; color: #8a837b; }
 .password-gate { display: flex; flex-direction: column; gap: 8px; }
 .password-error { margin: 0 0 4px; padding: 7px 9px; border-radius: 8px; background: #fdf0ee; color: #b4412f; font-size: 9.5px; }
 .quick-copy-chips { display: flex; gap: 2px; }

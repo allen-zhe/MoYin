@@ -15,6 +15,7 @@ export function UpdateDialog({ info, onClose, onSkipVersion, onDisable, onOpenRe
     <Modal
       open={!!info}
       onClose={onClose}
+      closeOnOverlay={false}
       title="发现新版本"
       subtitle={`当前 v${info.current} · 最新 v${info.latest}`}
       size="md"

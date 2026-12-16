@@ -54,6 +54,12 @@ const MIME = {
 };
 
 const SUPPORTED_EXT = new Set(['.pdf', '.png', '.jpg', '.jpeg', '.webp', '.gif', '.bmp', '.tif', '.tiff', '.txt', ...OFFICE_EXT]);
+const IMAGE_EXT = new Set(['.jpg', '.jpeg', '.png', '.webp', '.bmp', '.gif', '.tif', '.tiff']);
+
+function isImageFileExt(ext) {
+  const value = String(ext || '').toLowerCase();
+  return IMAGE_EXT.has(value) || IMAGE_EXT.has(`.${value}`);
+}
 
 function makeId(prefix = '') {
   return `${prefix}${crypto.randomUUID()}`;
@@ -464,10 +470,11 @@ async function quoteReceiveOrder(files, contact) {
     }
     file.pages = filePages;
     if (file.role === 'cover') continue;
+    const duplex = isImageFileExt(file.ext) ? 'simplex' : (file.requestedDuplex || contact.duplex || 'longEdge');
     const spec = {
       paper: file.requestedPaper || contact.paper || 'A4',
       color: file.requestedColor || contact.color || 'mono',
-      duplex: file.requestedDuplex || contact.duplex || 'longEdge',
+      duplex,
     };
     const priced = quoteOneFile(filePages, spec);
     file.pricedAmount = priced.amount;
@@ -478,11 +485,13 @@ async function quoteReceiveOrder(files, contact) {
       itemId: priced.item?.id || '', itemName: priced.item?.name || '', unit: priced.unit, billable: priced.count, amount: priced.amount,
     });
   }
+  const orderItemId = items.find((item) => item.itemId)?.itemId || '';
   return {
     no: `M${Date.now().toString(36).toUpperCase().slice(-6)}`,
     pages,
     amount: Math.round(amount * 100) / 100,
     items,
+    itemId: orderItemId,
     paper: contact.paper,
     color: contact.color,
     duplex: contact.duplex,
@@ -498,7 +507,7 @@ function quoteCart(payload) {
     const spec = {
       paper: ['A4', 'A3'].includes(it.paper) ? it.paper : 'A4',
       color: it.color === 'color' ? 'color' : 'mono',
-      duplex: ['simplex', 'longEdge', 'shortEdge'].includes(it.duplex) ? it.duplex : 'longEdge',
+      duplex: it.image ? 'simplex' : (['simplex', 'longEdge', 'shortEdge'].includes(it.duplex) ? it.duplex : 'longEdge'),
     };
     const pages = Math.max(1, Math.floor(Number(it.pages) || 1));
     const priced = quoteOneFile(pages, spec);
@@ -920,4 +929,3 @@ app.on('will-quit', () => globalShortcut.unregisterAll());
 
 process.on('uncaughtException', (err) => console.error('[main] uncaught', err));
 process.on('unhandledRejection', (err) => console.error('[main] rejection', err));
-

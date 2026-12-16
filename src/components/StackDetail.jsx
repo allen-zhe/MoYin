@@ -4,17 +4,22 @@ import {
   Trash2, Plus, Minus, Layers3, ListOrdered, SlidersHorizontal, Info,
 } from 'lucide-react';
 import { FileThumb } from './FileThumb.jsx';
-import { Toggle, Select, Button } from './ui.jsx';
+import { Modal, Toggle, Select, Button } from './ui.jsx';
 import { formatBytes, formatDate, money, stackAmount, stackPages, stackPrintState, amountForPages, billingCount } from '../lib/format.js';
 import { printerFor, capabilitySummary } from '../lib/printerCaps.js';
 import { shouldMergePrint } from '../lib/print.js';
+import { commonRequestedSpec, fileMatchesItem, findItemForSpec, itemSpecOf, requestedSpecOf, specText } from '../lib/specs.js';
 
 export function StackDetail({
   stack, items, printers, settings, onClose, onPrint, onPrintLabel, onUpdateStack,
   onUpdateItem, onReveal, onRemoveFile, onAddFiles, onArchive, onOpenQueue, onOpenPreferences, onOpenImposition, onDropPaths, onReorderItems, onReorderFiles, onMarkPaid, notify,
 }) {
   const [selected, setSelected] = useState(() => new Set((stack.files || []).map((f) => f.id)));
-  const [itemId, setItemId] = useState(stack.itemId || items[0]?.id || '');
+  const [itemId, setItemId] = useState(() => {
+    const match = findItemForSpec(items, commonRequestedSpec(stack.files || []));
+    return match?.id || stack.itemId || items[0]?.id || '';
+  });
+  const [specWarning, setSpecWarning] = useState(null);
   const [copies, setCopies] = useState(1);
   const [collate, setCollate] = useState(true);
   const [pageRange, setPageRange] = useState('');
@@ -33,23 +38,44 @@ export function StackDetail({
   const mergePrint = mergeOverride === null ? shouldMergePrint(selectedFiles) : mergeOverride;
   useEffect(() => { setMergeOverride(null); }, [selected]);
 
-  const toggleFile = (id) => {
-    setSelected((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id); else next.add(id);
-      return next;
-    });
+  const autoAdjustForSelection = (next) => {
+    const picked = (stack.files || []).filter((f) => next.has(f.id));
+    const spec = commonRequestedSpec(picked);
+    if (!spec) return;
+    const match = findItemForSpec(items, spec);
+    if (match && match.id !== itemId) setItemId(match.id);
   };
-  const selectAll = () => setSelected(allSelected ? new Set() : new Set((stack.files || []).map((f) => f.id)));
+  const toggleFile = (id) => {
+    const next = new Set(selected);
+    if (next.has(id)) next.delete(id); else next.add(id);
+    setSelected(next);
+    if (next.size) autoAdjustForSelection(next);
+  };
+  const selectAll = () => {
+    const next = allSelected ? new Set() : new Set((stack.files || []).map((f) => f.id));
+    setSelected(next);
+    if (!allSelected && next.size) autoAdjustForSelection(next);
+  };
 
+  const doPrint = () => {
+    onPrint?.(selectedFiles, item, { copies, pageRange, skipBlank: !!stack.skipBlank, mergePrint, collate });
+  };
   const handlePrint = () => {
     if (!selectedFiles.length) return notify?.('请先选择要打印的文件', 'warn');
-    onPrint?.(selectedFiles, item, { copies, pageRange, skipBlank: !!stack.skipBlank, mergePrint, collate });
+    const mismatches = selectedFiles
+      .map((file) => ({ file, requested: requestedSpecOf(file), match: fileMatchesItem(file, item) }))
+      .filter((row) => row.match === false);
+    if (mismatches.length) {
+      setSpecWarning({ mismatches, currentSpec: itemSpecOf(item) });
+      return;
+    }
+    doPrint();
   };
 
   return (
-    <div className="detail-overlay">
-      <div className="detail-modal" role="dialog" aria-modal="true" aria-label={`${stack.title} 文件详情`}>
+    <>
+      <div className="detail-overlay">
+        <div className="detail-modal" role="dialog" aria-modal="true" aria-label={`${stack.title} 文件详情`}>
         <header className="detail-head">
           <div className="detail-title-wrap">
             <div>
@@ -163,10 +189,15 @@ export function StackDetail({
         >
           {stack.files?.length ? (
             <div className="detail-file-grid" style={{ '--thumb-scale': zoom }}>
-              {stack.files.map((file) => (
+              {stack.files.map((file) => {
+                const picked = selected.has(file.id);
+                const match = picked ? fileMatchesItem(file, item) : null;
+                const requested = requestedSpecOf(file);
+                const specClass = match === true ? 'spec-ok' : match === false ? 'spec-bad' : '';
+                return (
                 <div
                   key={file.id}
-                  className={`detail-file ${selected.has(file.id) ? 'selected' : ''}`}
+                  className={`detail-file ${picked ? 'selected' : ''} ${specClass}`}
                   onClick={() => toggleFile(file.id)}
                   draggable
                   onDragStart={(e) => {
@@ -194,13 +225,13 @@ export function StackDetail({
                   }}
                   onDoubleClick={(e) => { e.stopPropagation(); window.cloudPrint.openFile(file.path).catch(() => {}); }}
                   role="checkbox"
-                  aria-checked={selected.has(file.id)}
+                  aria-checked={picked}
                   tabIndex={0}
                   onKeyDown={(e) => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); toggleFile(file.id); } }}
                 >
                   <div className="detail-file-top">
                     <span className="file-drag-handle" title="拖动调整文件顺序"><GripVertical size={12} /></span>
-                    <span className={`check-dot ${selected.has(file.id) ? 'on' : ''}`}>{selected.has(file.id) ? <Check size={12} /> : null}</span>
+                    <span className={`check-dot ${picked ? 'on' : ''} ${match === true ? 'ok' : match === false ? 'bad' : ''}`}>{picked ? <Check size={12} /> : null}</span>
                     <span className={`ext-badge ext-${String(file.ext).toLowerCase()}`}>{String(file.ext).toUpperCase()}</span>
                     <span className="detail-file-name" title={file.name}>{file.name}</span>
                     <button type="button" className="detail-file-remove" title="从堆叠中移除" onClick={(e) => { e.stopPropagation(); onRemoveFile?.(stack.id, file.id); }}>
@@ -216,14 +247,11 @@ export function StackDetail({
                     <span>{(file.pages || 1)} 页</span>
                     <span>{formatDate(file.addedAt || stack.createdAt, false)}</span>
                     {file.role === 'cover' ? <span className="file-spec-badge">封面</span> : null}
-                    {file.requestedPaper ? (
-                      <span className="file-spec-badge">
-                        {file.requestedPaper} · {file.requestedColor === 'color' ? '彩色' : '黑白'} · {file.requestedDuplex === 'simplex' ? '单面' : file.requestedDuplex === 'shortEdge' ? '双面短边' : '双面长边'}
-                      </span>
-                    ) : null}
+                    {requested ? <span className="file-spec-badge">{specText(requested)}</span> : null}
                   </div>
                 </div>
-              ))}
+                );
+              })}
             </div>
           ) : (
             <div className="detail-empty">
@@ -296,7 +324,39 @@ export function StackDetail({
             <button type="button" onClick={() => setFileCtx(null)}>取消</button>
           </div>
         ) : null}
+        </div>
       </div>
-    </div>
+      {specWarning ? (
+        <Modal
+          open
+          onClose={() => setSpecWarning(null)}
+          closeOnOverlay={false}
+          title="文件规格不一致"
+          subtitle="手机选择的规格与电脑当前设置不同"
+          size="md"
+          footer={(
+            <>
+              <Button variant="ghost" size="sm" onClick={() => setSpecWarning(null)}>返回修改</Button>
+              <Button variant="primary" size="sm" icon={Printer} onClick={() => { setSpecWarning(null); doPrint(); }}>
+                忽略并继续打印
+              </Button>
+            </>
+          )}
+        >
+          <div className="spec-warning-list">
+            {specWarning.mismatches.map(({ file, requested }) => (
+              <div className="spec-warning-row" key={file.id}>
+                <b>{file.name}</b>
+                <span>手机选择：{specText(requested)}</span>
+                <span>当前电脑：{specText(specWarning.currentSpec)}</span>
+              </div>
+            ))}
+          </div>
+          <p className="spec-warning-note">
+            这些文件会按电脑端当前设置打印。可返回修改规格；如需照常打印，请点击「忽略并继续打印」。
+          </p>
+        </Modal>
+      ) : null}
+    </>
   );
 }
