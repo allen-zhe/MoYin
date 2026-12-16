@@ -17,8 +17,8 @@ const fs = require('fs');
     }
     await rcedit(exe, {
       icon,
-      'file-version': '1.5.3.0',
-      'product-version': '1.5.3.0',
+      'file-version': '1.5.4.0',
+      'product-version': '1.5.4.0',
       'version-string': {
         CompanyName: 'allen-zhe',
         FileDescription: '墨印 MoPrint',

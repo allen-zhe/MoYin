@@ -5,6 +5,7 @@ const os = require('os');
 const path = require('path');
 const { BrowserWindow, app } = require('electron');
 const { execFile } = require('child_process');
+const { buildPrintOrder, buildOrientationOrder } = require('./printOrder');
 
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -74,18 +75,23 @@ function imagesToHtml(job) {
 }
 
 async function printImages(job, context = {}) {
+  const copies = Math.max(1, Math.min(99, Number(job.copies) || 1));
+  const collateOn = job.collate !== false;
+  const duplex = job.duplex || job.item?.duplex || 'simplex';
+  const sourceImages = job.images || [];
+  const pageOrder = buildPrintOrder(sourceImages.length, copies, collateOn, duplex);
   if (job.simulate || process.env.CLOUD_PRINT_SIMULATE === '1') {
     await sleep(900);
     if (context.onProgress) context.onProgress({ stage: 'done', percent: 100 });
-    return { ok: true, simulated: true, pages: (job.images || []).length, printer: job.deviceName || job.item?.printer || '' };
+    return { ok: true, simulated: true, pages: pageOrder.length, printer: job.deviceName || job.item?.printer || '' };
   }
   const helper = printJobHelper();
   if (!helper) return { fallback: true };
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moprint-job-'));
   try {
     const imagePaths = [];
-    for (let i = 0; i < (job.images || []).length; i += 1) {
-      const src = job.images[i];
+    for (let i = 0; i < sourceImages.length; i += 1) {
+      const src = sourceImages[i];
       const comma = String(src).indexOf(',');
       const meta = comma >= 0 ? String(src).slice(0, comma) : '';
       const b64 = comma >= 0 ? String(src).slice(comma + 1) : '';
@@ -99,15 +105,18 @@ async function printImages(job, context = {}) {
       const listed = await listPrinters(context.window);
       printerName = (listed.find((p) => p.isDefault) || listed[0])?.name || '';
     }
+    const orientations = Array.isArray(job.orientations) ? job.orientations : [];
+    const orientationOrder = buildOrientationOrder(pageOrder, orientations, !!job.landscape);
     const config = {
       printer: printerName,
       paper: job.pageSize || job.item?.paper || 'A4',
       landscape: !!job.landscape,
-      orientations: Array.isArray(job.orientations) ? job.orientations : [],
+      orientations: orientationOrder,
       color: job.color !== undefined ? !!job.color : job.item?.color !== 'mono',
-      duplex: job.duplex || job.item?.duplex || 'simplex',
-      copies: Math.max(1, Math.min(99, Number(job.copies) || 1)),
-      collate: job.collate !== false,
+      duplex,
+      copies,
+      collate: collateOn,
+      pageOrder,
       images: imagePaths,
     };
     if (job.outputFile) config.outputFile = job.outputFile;
@@ -122,7 +131,7 @@ async function printImages(job, context = {}) {
     const result = await new Promise((resolve) => {
       execFile(helper, [configFile], { windowsHide: true, timeout: 180000, maxBuffer: 2 * 1024 * 1024 }, (err, stdout, stderr) => {
         if (err) resolve({ ok: false, error: (stderr || err.message || '打印失败').trim() });
-        else resolve({ ok: true, printer: config.printer, pages: imagePaths.length });
+        else resolve({ ok: true, printer: config.printer, pages: pageOrder.length });
       });
     });
     if (context.onProgress) context.onProgress({ stage: result.ok ? 'done' : 'failed', percent: 100, ...result });

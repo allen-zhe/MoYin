@@ -18,6 +18,7 @@ internal sealed class JobConfig
     public int copies { get; set; }
     public List<string> images { get; set; }
     public bool? collate { get; set; }
+    public List<int> pageOrder { get; set; }
     public List<bool> orientations { get; set; }
     public string devmodeFile { get; set; }
     public string outputFile { get; set; }
@@ -64,8 +65,9 @@ internal static class PrintJob
                     return 5;
                 }
 
-                doc.PrinterSettings.Copies = (short)Math.Max(1, Math.Min(99, cfg.copies));
-                doc.PrinterSettings.Collate = cfg.collate ?? true;
+                // 逐份/逐张顺序由程序自己排好，不再依赖驱动对 Copies/Collate 的实现。
+                doc.PrinterSettings.Copies = 1;
+                doc.PrinterSettings.Collate = false;
                 if (!string.IsNullOrWhiteSpace(cfg.outputFile))
                 {
                     doc.PrinterSettings.PrintToFile = true;
@@ -112,8 +114,18 @@ internal static class PrintJob
                     doc.DefaultPageSettings.Color = cfg.color;
                 }
                 doc.DefaultPageSettings.Margins = new Margins(0, 0, 0, 0);
-                // SetHdevmode 会把份数重置为 DEVMODE 里的值，这里重新按任务设置。
-                doc.PrinterSettings.Copies = (short)Math.Max(1, Math.Min(99, cfg.copies));
+                // SetHdevmode 会把份数和逐份标志重置为 DEVMODE 里的值，这里重新固定为单份。
+                doc.PrinterSettings.Copies = 1;
+                doc.PrinterSettings.Collate = false;
+
+                List<int> pageOrder = cfg.pageOrder != null && cfg.pageOrder.Count > 0
+                    ? cfg.pageOrder
+                    : BuildFallbackOrder(cfg);
+                if (pageOrder.Count == 0)
+                {
+                    Console.Error.WriteLine("任务没有可打印的页面。");
+                    return 4;
+                }
 
                 int orientationIndex = 0;
                 doc.QueryPageSettings += (sender, e) =>
@@ -126,28 +138,51 @@ internal static class PrintJob
                 };
 
                 int index = 0;
+                Image loadedImage = null;
+                int loadedIndex = -1;
                 doc.PrintPage += (sender, e) =>
                 {
-                    string path = cfg.images[index];
-                    using (var image = Image.FromFile(path))
+                    int imageIndex = pageOrder[Math.Min(index, pageOrder.Count - 1)];
+                    if (imageIndex >= 0 && imageIndex < cfg.images.Count)
                     {
-                        // 页面位图本来就按目标 DPI 生成，接近 1:1 时用最近邻最快；
-                        // 只有需要明显缩放时才用高质量插值。
-                        float sx = (float)e.PageBounds.Width / Math.Max(1, image.Width);
-                        float sy = (float)e.PageBounds.Height / Math.Max(1, image.Height);
+                        if (loadedImage == null || loadedIndex != imageIndex)
+                        {
+                            if (loadedImage != null) loadedImage.Dispose();
+                            loadedImage = Image.FromFile(cfg.images[imageIndex]);
+                            loadedIndex = imageIndex;
+                        }
+                        // e.PageBounds 的单位是 1/100 英寸；按打印机 DPI 换算成目标像素，
+                        // 才能正确判断位图是否接近 1:1，从而避免 600 DPI 下每页做昂贵的重采样。
+                        float targetWidth = e.PageBounds.Width * e.Graphics.DpiX / 100f;
+                        float targetHeight = e.PageBounds.Height * e.Graphics.DpiY / 100f;
+                        float sx = targetWidth / Math.Max(1, loadedImage.Width);
+                        float sy = targetHeight / Math.Max(1, loadedImage.Height);
                         bool nearOneToOne = sx > 0.92f && sx < 1.08f && sy > 0.92f && sy < 1.08f;
                         e.Graphics.InterpolationMode = nearOneToOne
                             ? InterpolationMode.NearestNeighbor
                             : InterpolationMode.HighQualityBilinear;
                         e.Graphics.PixelOffsetMode = nearOneToOne ? PixelOffsetMode.HighSpeed : PixelOffsetMode.HighQuality;
                         e.Graphics.SmoothingMode = SmoothingMode.None;
-                        e.Graphics.DrawImage(image, e.PageBounds);
+                        e.Graphics.CompositingMode = CompositingMode.SourceCopy;
+                        e.Graphics.CompositingQuality = CompositingQuality.HighSpeed;
+                        e.Graphics.DrawImage(loadedImage, e.PageBounds);
                     }
                     index += 1;
-                    e.HasMorePages = index < cfg.images.Count;
+                    e.HasMorePages = index < pageOrder.Count;
                 };
 
-                doc.Print();
+                try
+                {
+                    doc.Print();
+                }
+                finally
+                {
+                    if (loadedImage != null)
+                    {
+                        loadedImage.Dispose();
+                        loadedImage = null;
+                    }
+                }
             }
             Console.WriteLine("{\"ok\":true}");
             return 0;
@@ -193,5 +228,29 @@ internal static class PrintJob
             case "LETTER": return new PaperSize("Letter", 850, 1100);
             default: return new PaperSize("A4", 827, 1169);
         }
+    }
+
+    private static List<int> BuildFallbackOrder(JobConfig cfg)
+    {
+        int pages = cfg.images == null ? 0 : cfg.images.Count;
+        int copies = Math.Max(1, Math.Min(99, cfg.copies));
+        bool collate = cfg.collate ?? true;
+        bool duplex = !string.IsNullOrWhiteSpace(cfg.duplex)
+            && !string.Equals(cfg.duplex, "simplex", StringComparison.OrdinalIgnoreCase);
+        var order = new List<int>();
+        if (collate)
+        {
+            for (int copy = 0; copy < copies; copy += 1)
+            {
+                for (int page = 0; page < pages; page += 1) order.Add(page);
+                if (duplex && pages % 2 == 1 && copy < copies - 1) order.Add(-1);
+            }
+        }
+        else
+        {
+            for (int page = 0; page < pages; page += 1)
+                for (int copy = 0; copy < copies; copy += 1) order.Add(page);
+        }
+        return order;
     }
 }

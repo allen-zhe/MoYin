@@ -86,6 +86,24 @@ function parsePageRange(range, total, fallbackAll = true) {
 
 const pageCache = new Map();
 const PAGE_CACHE_MAX = 96;
+const PAGE_CACHE_MAX_CHARS = 96 * 1024 * 1024;
+let pageCacheChars = 0;
+
+function rememberPage(key, result) {
+  const previous = pageCache.get(key);
+  if (previous) {
+    pageCacheChars -= previous.dataUrl?.length || 0;
+    pageCache.delete(key);
+  }
+  pageCache.set(key, result);
+  pageCacheChars += result.dataUrl?.length || 0;
+  while (pageCache.size > PAGE_CACHE_MAX || (pageCacheChars > PAGE_CACHE_MAX_CHARS && pageCache.size > 1)) {
+    const firstKey = pageCache.keys().next().value;
+    const first = pageCache.get(firstKey);
+    pageCacheChars -= first?.dataUrl?.length || 0;
+    pageCache.delete(firstKey);
+  }
+}
 
 async function renderPdfPage(doc, pageNo, dpi) {
   const page = await doc.getPage(pageNo);
@@ -124,8 +142,7 @@ export async function renderPdfPages(path, { dpi = 300, range = '', onPage } = {
       let result = pageCache.get(key);
       if (!result) {
         result = await renderPdfPage(doc, pageNo, dpi);
-        pageCache.set(key, result);
-        if (pageCache.size > PAGE_CACHE_MAX) pageCache.delete(pageCache.keys().next().value);
+        rememberPage(key, result);
       }
       out[i] = result;
       done += 1;
@@ -139,12 +156,27 @@ export async function renderPdfPages(path, { dpi = 300, range = '', onPage } = {
 
 export function analyzeCanvas(canvas) {
   try {
-    const ctx = canvas.getContext('2d', { willReadFrequently: true });
-    const step = Math.max(2, Math.floor((canvas.width * canvas.height) / 150000));
-    const data = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+    // 高 DPI 页面（600 DPI 约 3500 万像素）直接把整张 RGBA 读回 JS 非常慢，
+    // 缩到长边 ~512px 后再抽样即可满足空白页/覆盖率估算。
+    const maxSide = 512;
+    const scale = Math.min(1, maxSide / Math.max(canvas.width, canvas.height));
+    const width = Math.max(1, Math.round(canvas.width * scale));
+    const height = Math.max(1, Math.round(canvas.height * scale));
+    let sampleCanvas = canvas;
+    if (scale < 1) {
+      sampleCanvas = document.createElement('canvas');
+      sampleCanvas.width = width;
+      sampleCanvas.height = height;
+      const sampleCtx = sampleCanvas.getContext('2d', { alpha: false });
+      sampleCtx.fillStyle = '#ffffff';
+      sampleCtx.fillRect(0, 0, width, height);
+      sampleCtx.drawImage(canvas, 0, 0, width, height);
+    }
+    const ctx = sampleCanvas.getContext('2d', { willReadFrequently: true });
+    const data = ctx.getImageData(0, 0, sampleCanvas.width, sampleCanvas.height).data;
     let nonWhite = 0;
     let samples = 0;
-    for (let i = 0; i < data.length; i += 4 * step) {
+    for (let i = 0; i < data.length; i += 4) {
       samples += 1;
       const r = data[i]; const g = data[i + 1]; const b = data[i + 2];
       if (r < 245 || g < 245 || b < 245) nonWhite += 1;
@@ -172,8 +204,7 @@ export async function renderImagePage(path, dpi = 300) {
   ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
   const analysis = analyzeCanvas(canvas);
   const result = { dataUrl: canvas.toDataURL('image/png'), width: img.naturalWidth, height: img.naturalHeight, blank: analysis.blank, coverage: analysis.coverage };
-  pageCache.set(key, result);
-  if (pageCache.size > PAGE_CACHE_MAX) pageCache.delete(pageCache.keys().next().value);
+  rememberPage(key, result);
   return result;
 }
 
@@ -214,5 +245,5 @@ export function clearCaches() {
   docCache.clear();
   thumbCache.clear();
   pageCache.clear();
+  pageCacheChars = 0;
 }
-
