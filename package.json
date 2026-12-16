@@ -1,6 +1,6 @@
 {
   "name": "moprint",
-  "version": "1.5.4",
+  "version": "1.5.5",
   "private": true,
   "description": "墨印 MoPrint - 免费开源的本地打印工作台",
   "author": "allen-zhe",
@@ -105,7 +105,7 @@
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
       "shortcutName": "墨印",
-      "license": "build/license.txt",
+      "license": "build/license.rtf",
       "installerIcon": "build/icon.ico",
       "uninstallerIcon": "build/icon.ico",
       "artifactName": "墨印-${version}-安装版.${ext}",

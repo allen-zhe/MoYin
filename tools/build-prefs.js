@@ -50,3 +50,39 @@ for (const job of jobs) {
   }
   console.log('[csharp] built', out);
 }
+
+const artSource = path.join(root, 'tools', 'make-installer-art.cs');
+const artExe = path.join(root, 'tools', 'make-installer-art.exe');
+if (fs.existsSync(artSource)) {
+  const compileArt = spawnSync(csc, [
+    '/nologo',
+    '/target:exe',
+    '/platform:x64',
+    '/optimize+',
+    '/reference:System.Drawing.dll',
+    `/out:${artExe}`,
+    artSource,
+  ], { stdio: 'inherit', windowsHide: true });
+  if (compileArt.error) {
+    console.error('[art]', compileArt.error.message);
+    process.exit(1);
+  }
+  if (compileArt.status !== 0) {
+    console.error('[art] compiler exited with', compileArt.status);
+    process.exit(compileArt.status || 1);
+  }
+  const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
+  const runArt = spawnSync(artExe, [path.join(root, 'build'), String(pkg.version || '')], {
+    stdio: 'inherit',
+    windowsHide: true,
+  });
+  if (runArt.error) {
+    console.error('[art]', runArt.error.message);
+    process.exit(1);
+  }
+  if (runArt.status !== 0) {
+    console.error('[art] generator exited with', runArt.status);
+    process.exit(runArt.status || 1);
+  }
+  console.log('[art] installer bitmaps regenerated');
+}
