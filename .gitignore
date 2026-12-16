@@ -14,4 +14,5 @@ build/MoPrint.PrintJob.exe
 .idea/
 .vscode/
 build/MoPrint.OfficeConv.exe
-tools/make-installer-art.exe
+build/MoPrint.InstallerUI.exe
+build/InstallerUiBuildInfo.cs

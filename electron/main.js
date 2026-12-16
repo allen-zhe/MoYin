@@ -453,6 +453,7 @@ function quoteOneFile(pages, spec) {
 async function quoteReceiveOrder(files, contact) {
   const items = [];
   let pages = 0;
+  let printedPages = 0;
   let amount = 0;
   for (const file of files) {
     let filePages = 1;
@@ -471,26 +472,37 @@ async function quoteReceiveOrder(files, contact) {
     file.pages = filePages;
     if (file.role === 'cover') continue;
     const duplex = isImageFileExt(file.ext) ? 'simplex' : (file.requestedDuplex || contact.duplex || 'longEdge');
+    const copies = Math.max(1, Math.min(99, Math.floor(Number(file.requestedCopies ?? contact.copies)) || 1));
+    const collate = copies < 2 ? true : (file.requestedCollate ?? contact.collate) !== false;
     const spec = {
       paper: file.requestedPaper || contact.paper || 'A4',
       color: file.requestedColor || contact.color || 'mono',
       duplex,
     };
     const priced = quoteOneFile(filePages, spec);
-    file.pricedAmount = priced.amount;
+    const baseAmount = Math.round(priced.amount * 100) / 100;
+    const lineAmount = Math.round(baseAmount * copies * 100) / 100;
+    file.pricedAmount = lineAmount;
+    file.requestedCopies = copies;
+    file.requestedCollate = collate;
     pages += filePages;
-    amount += priced.amount;
+    printedPages += filePages * copies;
+    amount += lineAmount;
     items.push({
       fileId: file.id, name: file.name, pages: filePages, paper: spec.paper, color: spec.color, duplex: spec.duplex,
-      itemId: priced.item?.id || '', itemName: priced.item?.name || '', unit: priced.unit, billable: priced.count, amount: priced.amount,
+      copies, collate, baseAmount, amount: lineAmount,
+      itemId: priced.item?.id || '', itemName: priced.item?.name || '', unit: priced.unit, billable: priced.count,
     });
   }
   const orderItemId = items.find((item) => item.itemId)?.itemId || '';
   return {
     no: `M${Date.now().toString(36).toUpperCase().slice(-6)}`,
     pages,
+    printedPages,
     amount: Math.round(amount * 100) / 100,
     items,
+    copies: items.length && items.every((item) => item.copies === items[0].copies) ? items[0].copies : null,
+    collate: items.length && items.every((item) => item.collate === items[0].collate) ? items[0].collate : null,
     itemId: orderItemId,
     paper: contact.paper,
     color: contact.color,
@@ -510,10 +522,18 @@ function quoteCart(payload) {
       duplex: it.image ? 'simplex' : (['simplex', 'longEdge', 'shortEdge'].includes(it.duplex) ? it.duplex : 'longEdge'),
     };
     const pages = Math.max(1, Math.floor(Number(it.pages) || 1));
+    const copies = Math.max(1, Math.min(99, Math.floor(Number(it.copies)) || 1));
+    const collate = copies < 2 ? true : it.collate !== false;
     const priced = quoteOneFile(pages, spec);
-    return { pages, ...spec, amount: priced.amount, itemName: priced.item?.name || '', billable: priced.count, unit: priced.unit };
+    const baseAmount = Math.round(priced.amount * 100) / 100;
+    return {
+      pages, ...spec, copies, collate, baseAmount,
+      amount: Math.round(baseAmount * copies * 100) / 100,
+      itemName: priced.item?.name || '', billable: priced.count, unit: priced.unit,
+    };
   });
   const totalPages = items.reduce((s, it) => s + it.pages, 0);
+  const printedPages = items.reduce((s, it) => s + it.pages * it.copies, 0);
   const printAmount = items.reduce((s, it) => s + it.amount, 0);
 
   let bindingInfo = null;
@@ -523,11 +543,16 @@ function quoteCart(payload) {
     if (b) {
       const opt = (b.options || []).find((o) => o.id === wanted.optionId);
       const extra = Number(opt?.price) || 0;
-      bindingInfo = { id: b.id, name: b.name, optionName: opt?.name || (wanted.random ? '随机颜色' : ''), price: (Number(b.price) || 0) + extra };
+      const basePrice = Math.round(((Number(b.price) || 0) + extra) * 100) / 100;
+      const bindingCopies = items.length ? Math.max(...items.map((item) => item.copies)) : 1;
+      bindingInfo = {
+        id: b.id, name: b.name, optionName: opt?.name || (wanted.random ? '随机颜色' : ''),
+        basePrice, copies: bindingCopies, price: Math.round(basePrice * bindingCopies * 100) / 100,
+      };
     }
   }
   const total = Math.round((printAmount + (bindingInfo?.price || 0)) * 100) / 100;
-  return { items, pages: totalPages, printAmount: Math.round(printAmount * 100) / 100, binding: bindingInfo, total };
+  return { items, pages: totalPages, printedPages, printAmount: Math.round(printAmount * 100) / 100, binding: bindingInfo, total };
 }
 
 function bindingsForMobile() {

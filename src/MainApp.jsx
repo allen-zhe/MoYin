@@ -597,7 +597,7 @@ export function MainApp() {
     if (addedAll.length) {
       hydratePages(addedAll);
       notify(source === 'receive'
-        ? `收到 ${contact?.nickname ? `${contact.nickname} · ` : ''}${addedAll.length} 个手机文件${order?.amount != null ? `（${order.pages} 页，报价 ¥${Number(order.amount).toFixed(2)}）` : ''}`
+        ? `收到 ${contact?.nickname ? `${contact.nickname} · ` : ''}${addedAll.length} 个手机文件${order?.amount != null ? `（${order.printedPages ?? order.pages} 页，报价 ¥${Number(order.amount).toFixed(2)}）` : ''}`
         : `文件目录新增 ${addedAll.length} 个文件`);
       playTone('ok');
       if (!selectedStackId && targetStackId) setSelectedStackId(targetStackId);

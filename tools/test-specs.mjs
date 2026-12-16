@@ -12,7 +12,10 @@ const bundled = await build({
   write: false,
 });
 const specs = await import(`data:text/javascript;base64,${Buffer.from(bundled.outputFiles[0].text).toString('base64')}`);
-const { commonRequestedSpec, fileMatchesItem, findItemForSpec, itemSpecOf, requestedSpecOf, specText } = specs;
+const {
+  commonRequestedPrint, commonRequestedSpec, fileMatchesItem, findItemForSpec, itemSpecOf,
+  normalizePrintOptions, printRequestMatches, printSpecText, requestedPrintOf, requestedSpecOf, specText,
+} = specs;
 
 const items = [
   { id: 'a4mono1', paper: 'A4', color: 'mono', duplex: 'simplex' },
@@ -39,5 +42,22 @@ assert.equal(commonRequestedSpec([pdf, manual]), null);
 assert.equal(commonRequestedSpec([cover]), null);
 assert.equal(fileMatchesItem(cover, items[0]), null);
 assert.equal(fileMatchesItem(manual, items[0]), null);
+
+assert.deepEqual(normalizePrintOptions(0, false), { copies: 1, collate: true });
+assert.deepEqual(normalizePrintOptions(120, false), { copies: 99, collate: false });
+assert.deepEqual(normalizePrintOptions('3', false), { copies: 3, collate: false });
+assert.deepEqual(requestedPrintOf({ ...pdf, requestedCopies: 3, requestedCollate: false }), { copies: 3, collate: false });
+assert.equal(requestedPrintOf({ ...pdf, requestedCopies: 3, requestedCollate: false, role: 'cover' }), null);
+assert.equal(requestedPrintOf(manual), null);
+const phonePrintA = { ...pdf, requestedCopies: 2, requestedCollate: false };
+const phonePrintB = { ...image, requestedCopies: 2, requestedCollate: false };
+assert.deepEqual(commonRequestedPrint([phonePrintA, phonePrintB, cover]), { copies: 2, collate: false });
+assert.equal(commonRequestedPrint([phonePrintA, { ...phonePrintB, requestedCopies: 3 }]), null);
+assert.equal(commonRequestedPrint([phonePrintA, manual]), null);
+assert.equal(printRequestMatches({ copies: 2, collate: false }, 2, false), true);
+assert.equal(printRequestMatches({ copies: 2, collate: false }, 2, true), false);
+assert.equal(printRequestMatches({ copies: 1, collate: false }, 1, true), true);
+assert.equal(printSpecText({ copies: 2, collate: false }), '2 份 · 逐页打印');
+assert.equal(printSpecText({ copies: 1, collate: false }), '1 份');
 
 console.log('All spec matching checks passed.');

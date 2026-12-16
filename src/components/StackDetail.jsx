@@ -8,20 +8,24 @@ import { Modal, Toggle, Select, Button } from './ui.jsx';
 import { formatBytes, formatDate, money, stackAmount, stackPages, stackPrintState, amountForPages, billingCount } from '../lib/format.js';
 import { printerFor, capabilitySummary } from '../lib/printerCaps.js';
 import { shouldMergePrint } from '../lib/print.js';
-import { commonRequestedSpec, fileMatchesItem, findItemForSpec, itemSpecOf, requestedSpecOf, specText } from '../lib/specs.js';
+import {
+  commonRequestedPrint, commonRequestedSpec, fileMatchesItem, findItemForSpec, itemSpecOf,
+  normalizePrintOptions, printRequestMatches, printSpecText, requestedPrintOf, requestedSpecOf, specText,
+} from '../lib/specs.js';
 
 export function StackDetail({
   stack, items, printers, settings, onClose, onPrint, onPrintLabel, onUpdateStack,
   onUpdateItem, onReveal, onRemoveFile, onAddFiles, onArchive, onOpenQueue, onOpenPreferences, onOpenImposition, onDropPaths, onReorderItems, onReorderFiles, onMarkPaid, notify,
 }) {
+  const initialPhonePrint = commonRequestedPrint(stack.files || []);
   const [selected, setSelected] = useState(() => new Set((stack.files || []).map((f) => f.id)));
   const [itemId, setItemId] = useState(() => {
     const match = findItemForSpec(items, commonRequestedSpec(stack.files || []));
     return match?.id || stack.itemId || items[0]?.id || '';
   });
   const [specWarning, setSpecWarning] = useState(null);
-  const [copies, setCopies] = useState(1);
-  const [collate, setCollate] = useState(true);
+  const [copies, setCopies] = useState(() => initialPhonePrint?.copies || 1);
+  const [collate, setCollate] = useState(() => initialPhonePrint?.collate ?? true);
   const [pageRange, setPageRange] = useState('');
   const [zoom, setZoom] = useState(1);
   const [fileCtx, setFileCtx] = useState(null);
@@ -41,9 +45,15 @@ export function StackDetail({
   const autoAdjustForSelection = (next) => {
     const picked = (stack.files || []).filter((f) => next.has(f.id));
     const spec = commonRequestedSpec(picked);
-    if (!spec) return;
-    const match = findItemForSpec(items, spec);
-    if (match && match.id !== itemId) setItemId(match.id);
+    if (spec) {
+      const match = findItemForSpec(items, spec);
+      if (match && match.id !== itemId) setItemId(match.id);
+    }
+    const requestedPrint = commonRequestedPrint(picked);
+    if (requestedPrint) {
+      setCopies(requestedPrint.copies);
+      setCollate(requestedPrint.collate);
+    }
   };
   const toggleFile = (id) => {
     const next = new Set(selected);
@@ -58,15 +68,25 @@ export function StackDetail({
   };
 
   const doPrint = () => {
-    onPrint?.(selectedFiles, item, { copies, pageRange, skipBlank: !!stack.skipBlank, mergePrint, collate });
+    const printOptions = normalizePrintOptions(copies, collate);
+    onPrint?.(selectedFiles, item, {
+      copies: printOptions.copies, pageRange, skipBlank: !!stack.skipBlank, mergePrint, collate: printOptions.collate,
+    });
   };
   const handlePrint = () => {
     if (!selectedFiles.length) return notify?.('请先选择要打印的文件', 'warn');
-    const mismatches = selectedFiles
-      .map((file) => ({ file, requested: requestedSpecOf(file), match: fileMatchesItem(file, item) }))
-      .filter((row) => row.match === false);
+    const mismatches = [];
+    for (const file of selectedFiles) {
+      if (fileMatchesItem(file, item) === false) {
+        mismatches.push({ type: 'spec', file, requested: requestedSpecOf(file) });
+      }
+      const requestedPrint = requestedPrintOf(file);
+      if (requestedPrint && !printRequestMatches(requestedPrint, copies, collate)) {
+        mismatches.push({ type: 'print', file, requested: requestedPrint });
+      }
+    }
     if (mismatches.length) {
-      setSpecWarning({ mismatches, currentSpec: itemSpecOf(item) });
+      setSpecWarning({ mismatches, currentSpec: itemSpecOf(item), currentPrint: normalizePrintOptions(copies, collate) });
       return;
     }
     doPrint();
@@ -193,6 +213,7 @@ export function StackDetail({
                 const picked = selected.has(file.id);
                 const match = picked ? fileMatchesItem(file, item) : null;
                 const requested = requestedSpecOf(file);
+                const requestedPrint = requestedPrintOf(file);
                 const specClass = match === true ? 'spec-ok' : match === false ? 'spec-bad' : '';
                 return (
                 <div
@@ -248,6 +269,7 @@ export function StackDetail({
                     <span>{formatDate(file.addedAt || stack.createdAt, false)}</span>
                     {file.role === 'cover' ? <span className="file-spec-badge">封面</span> : null}
                     {requested ? <span className="file-spec-badge">{specText(requested)}</span> : null}
+                    {requestedPrint ? <span className="file-spec-badge phone-print-badge">{printSpecText(requestedPrint)}</span> : null}
                   </div>
                 </div>
                 );
@@ -275,10 +297,10 @@ export function StackDetail({
               {stack.coverage ? <span className="summary-config">· 覆盖率 {(stack.coverage * 100).toFixed(1)}%</span> : null}
             </div>
             <div className="detail-print-controls">
-              <div className="mini-switch-row" title="开启＝逐份（一份打完再打下一份）；关闭＝逐张（先把第 1 页打够份数）">
+              <div className="mini-switch-row" title="开启＝逐份（一份打完再打下一份）；关闭＝逐页（先把每页打够份数）">
                 <span>逐份打印</span>
                 <Toggle checked={collate} onChange={setCollate} label="逐份打印" />
-                <em className="merge-hint">{collate ? '逐份' : '逐张'}</em>
+                <em className="merge-hint">{collate ? '逐份' : '逐页'}</em>
               </div>
               <div className="mini-switch-row merge-print-switch" title="开启后多个文件合并成一个打印任务；关闭后按文件顺序逐个发送。含 PDF 时默认关闭，纯图片默认开启。">
                 <span>合并打印</span>
@@ -331,8 +353,8 @@ export function StackDetail({
           open
           onClose={() => setSpecWarning(null)}
           closeOnOverlay={false}
-          title="文件规格不一致"
-          subtitle="手机选择的规格与电脑当前设置不同"
+          title="手机选项与电脑设置不一致"
+          subtitle="手机选择的规格或打印份数与电脑当前设置不同"
           size="md"
           footer={(
             <>
@@ -344,11 +366,20 @@ export function StackDetail({
           )}
         >
           <div className="spec-warning-list">
-            {specWarning.mismatches.map(({ file, requested }) => (
-              <div className="spec-warning-row" key={file.id}>
+            {specWarning.mismatches.map(({ type, file, requested }, index) => (
+              <div className="spec-warning-row" key={`${file.id}_${type}_${index}`}>
                 <b>{file.name}</b>
-                <span>手机选择：{specText(requested)}</span>
-                <span>当前电脑：{specText(specWarning.currentSpec)}</span>
+                {type === 'spec' ? (
+                  <>
+                    <span>手机选择：{specText(requested)}</span>
+                    <span>当前电脑：{specText(specWarning.currentSpec)}</span>
+                  </>
+                ) : (
+                  <>
+                    <span>手机选择：{printSpecText(requested)}</span>
+                    <span>当前电脑：{printSpecText(specWarning.currentPrint)}</span>
+                  </>
+                )}
               </div>
             ))}
           </div>

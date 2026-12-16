@@ -64,3 +64,42 @@ export function specText(spec) {
   const duplex = spec.duplex === 'simplex' ? '单面' : spec.duplex === 'shortEdge' ? '双面短边' : '双面长边';
   return `${spec.paper} · ${spec.color === 'color' ? '彩色' : '黑白'} · ${duplex}`;
 }
+
+export function normalizePrintOptions(copies, collate) {
+  const count = Math.max(1, Math.min(99, Math.floor(Number(copies)) || 1));
+  return { copies: count, collate: count < 2 ? true : collate !== false };
+}
+
+/** Copies/order chosen on the phone for this file. Covers and legacy files return null. */
+export function requestedPrintOf(file) {
+  if (!file || file.role === 'cover' || file.requestedCopies == null) return null;
+  return normalizePrintOptions(file.requestedCopies, file.requestedCollate);
+}
+
+/**
+ * Returns one print-count choice only when every selected printable file
+ * carries the same phone selection. Manual or mixed selections return null.
+ */
+export function commonRequestedPrint(files) {
+  const printable = (files || []).filter((file) => file && file.role !== 'cover');
+  if (!printable.length) return null;
+  const prints = printable.map(requestedPrintOf);
+  if (prints.some((print) => !print)) return null;
+  return prints.every((print) => print.copies === prints[0].copies && print.collate === prints[0].collate)
+    ? prints[0]
+    : null;
+}
+
+export function printRequestMatches(requested, copies, collate) {
+  if (!requested) return true;
+  const wanted = normalizePrintOptions(requested.copies, requested.collate);
+  const current = normalizePrintOptions(copies, collate);
+  return wanted.copies === current.copies && wanted.collate === current.collate;
+}
+
+export function printSpecText(print) {
+  if (!print) return '';
+  const normalized = normalizePrintOptions(print.copies, print.collate);
+  if (normalized.copies === 1) return '1 份';
+  return `${normalized.copies} 份 · ${normalized.collate ? '逐份打印' : '逐页打印'}`;
+}

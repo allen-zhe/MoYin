@@ -103,6 +103,18 @@ function mobilePage(token, bindings) {
   .hintline{font-size:10.5px;color:#9a9187;margin:8px 0 0;line-height:1.6}
   .file-status{font-size:11px;color:#8a837b;margin-top:6px}
   .file-amount{font-size:12px;color:#1f6b3a;font-weight:700;margin-top:4px}
+  .copy-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+  .copy-stepper{display:inline-flex;align-items:center;height:42px;border:1px solid #e4ddd4;border-radius:12px;background:#fff;overflow:hidden}
+  .copy-stepper button{width:42px;height:42px;border:0;background:transparent;color:#315a3c;font-size:21px;line-height:1;cursor:pointer}
+  .copy-stepper button:disabled{opacity:.35;cursor:default}
+  .copy-stepper input{width:48px;height:40px;border:0;border-left:1px solid #efe9e1;border-right:1px solid #efe9e1;text-align:center;font-size:16px;font-weight:700;color:#25221f;background:#fff;outline:none}
+  .copy-meta{flex:1;min-width:110px;font-size:12px;line-height:1.5;color:#7b746c}
+  .collate-box{display:none;margin-top:12px}
+  .collate-box.show{display:block}
+  .segmented{display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:4px;border-radius:12px;background:#f0ebe4}
+  .segmented button{height:38px;border:0;border-radius:9px;background:transparent;color:#6d675f;font-size:13px;font-weight:600;cursor:pointer}
+  .segmented button.active{background:#fff;color:#1f6b3a;box-shadow:0 2px 8px rgba(52,43,33,.08)}
+  .segmented button:disabled{opacity:.55;cursor:default}
   .binding select{width:100%;height:42px;border:1px solid #e4ddd4;border-radius:12px;background:#fff;font-size:13px;margin-bottom:8px}
   .binding-row{display:none;gap:8px}
   .binding-row.show{display:flex}
@@ -158,8 +170,27 @@ function mobilePage(token, bindings) {
     <div class="status" id="status"></div>
   </div>
 
+  <div class="card">
+    <p class="sec-title">3. 打印份数</p>
+    <div class="copy-row">
+      <div class="copy-stepper">
+        <button type="button" id="copiesMinus" aria-label="减少份数">−</button>
+        <input id="copies" inputmode="numeric" maxlength="2" value="1" aria-label="打印份数">
+        <button type="button" id="copiesPlus" aria-label="增加份数">+</button>
+      </div>
+      <span class="copy-meta" id="copiesMeta">1 份</span>
+    </div>
+    <div class="collate-box" id="collateBox">
+      <div class="segmented" role="group" aria-label="打印顺序">
+        <button type="button" id="collateOn" class="active" aria-pressed="true">逐份打印</button>
+        <button type="button" id="collateOff" aria-pressed="false">逐页打印</button>
+      </div>
+      <p class="hintline" id="collateHint"></p>
+    </div>
+  </div>
+
   <div class="card binding">
-    <p class="sec-title">3. 装订（可选）</p>
+    <p class="sec-title">4. 装订（可选）</p>
     <select id="binding"></select>
     <div class="binding-row" id="bindingRow">
       <select id="bindingOption"></select>
@@ -193,9 +224,21 @@ const bindingRow = document.getElementById('bindingRow');
 const bindingOptionEl = document.getElementById('bindingOption');
 const randomNote = document.getElementById('randomNote');
 const totalEl = document.getElementById('total');
+const copiesEl = document.getElementById('copies');
+const copiesMinus = document.getElementById('copiesMinus');
+const copiesPlus = document.getElementById('copiesPlus');
+const copiesMeta = document.getElementById('copiesMeta');
+const collateBox = document.getElementById('collateBox');
+const collateOnBtn = document.getElementById('collateOn');
+const collateOffBtn = document.getElementById('collateOff');
+const collateHint = document.getElementById('collateHint');
 let cart = [];
 let sending = false;
 let seq = 0;
+let copies = 1;
+let collate = true;
+let uploadCopies = 1;
+let uploadCollate = true;
 const imageExt = new Set(['jpg','jpeg','png','webp','bmp','gif','tif','tiff']);
 
 document.getElementById('camera').onclick = () => photoInput.click();
@@ -309,6 +352,76 @@ function checkContact() {
 }
 function showError(msg) { statusEl.className = 'status err'; statusEl.textContent = msg; }
 
+function clampCopies(value) {
+  const n = Math.floor(Number(value));
+  return Math.max(1, Math.min(99, Number.isFinite(n) ? n : 1));
+}
+
+function syncCopies() {
+  copiesEl.value = String(copies);
+  copiesEl.disabled = sending;
+  copiesMinus.disabled = sending || copies <= 1;
+  copiesPlus.disabled = sending || copies >= 99;
+  copiesMeta.textContent = copies === 1 ? '1 份' : '共 ' + copies + ' 份';
+  collateBox.classList.toggle('show', copies >= 2);
+  collateOnBtn.classList.toggle('active', collate);
+  collateOffBtn.classList.toggle('active', !collate);
+  collateOnBtn.setAttribute('aria-pressed', collate ? 'true' : 'false');
+  collateOffBtn.setAttribute('aria-pressed', collate ? 'false' : 'true');
+  collateOnBtn.disabled = sending;
+  collateOffBtn.disabled = sending;
+  collateHint.textContent = collate
+    ? '逐份：每一份都从第 1 页打印到最后一页，再打印下一份。'
+    : '逐页：先打印完每一页的所有份数，再打印下一页。';
+}
+
+function setCopies(value) {
+  if (sending) return;
+  const next = clampCopies(value);
+  if (next === copies) { syncCopies(); return; }
+  copies = next;
+  if (copies < 2) collate = true;
+  const changed = cart.some((r) => r.role !== 'cover' && r.done);
+  if (changed) {
+    for (const r of cart) {
+      if (r.role === 'cover') continue;
+      r.done = false; r.serverId = ''; r.amount = null; r.error = '';
+    }
+    statusEl.className = 'status';
+    statusEl.textContent = '份数或打印顺序已修改，请重新点击「上传并打印」。';
+  }
+  syncCopies();
+  render();
+}
+
+function setCollate(next) {
+  if (sending) return;
+  const value = !!next;
+  if (value === collate) { syncCopies(); return; }
+  collate = value;
+  const changed = cart.some((r) => r.role !== 'cover' && r.done);
+  if (changed) {
+    for (const r of cart) {
+      if (r.role === 'cover') continue;
+      r.done = false; r.serverId = ''; r.amount = null; r.error = '';
+    }
+    statusEl.className = 'status';
+    statusEl.textContent = '打印顺序已修改，请重新点击「上传并打印」。';
+  }
+  syncCopies();
+  render();
+}
+
+copiesEl.oninput = () => {
+  copiesEl.value = copiesEl.value.replace(/[^0-9]/g, '').slice(0, 2);
+};
+copiesEl.onchange = () => setCopies(copiesEl.value);
+copiesEl.onblur = () => syncCopies();
+copiesMinus.onclick = () => setCopies(copies - 1);
+copiesPlus.onclick = () => setCopies(copies + 1);
+collateOnBtn.onclick = () => setCollate(true);
+collateOffBtn.onclick = () => setCollate(false);
+
 function bindingPayload() {
   const b = currentBinding();
   if (!b) return null;
@@ -323,6 +436,7 @@ async function uploadNext() {
   const contact = checkContact();
   if (!contact) return;
   sending = true;
+  syncCopies();
   row.error = '';
   const fd = new FormData();
   fd.append('nickname', contact.nickname);
@@ -331,6 +445,8 @@ async function uploadNext() {
   fd.append('paper', row.paper);
   fd.append('color', row.color);
   fd.append('duplex', row.duplex);
+  fd.append('copies', String(uploadCopies));
+  fd.append('collate', uploadCopies >= 2 && uploadCollate ? 'true' : 'false');
   fd.append('file', row.file, row.file.name);
   try {
     const res = await fetch('/api/upload?token=' + encodeURIComponent(token), { method: 'POST', body: fd });
@@ -342,6 +458,7 @@ async function uploadNext() {
     row.error = err.message || '上传失败';
   } finally {
     sending = false;
+    syncCopies();
     render();
     if (cart.some((r) => !r.done && !r.error)) setTimeout(uploadNext, 150);
     else if (!cart.some((r) => r.role !== 'cover' && !r.done)) quote();
@@ -370,6 +487,7 @@ async function quote() {
   const items = rows.map((r) => ({
     uid: r.uid, paper: r.paper, color: r.color, duplex: r.duplex,
     pages: Number(r.pages) || 1, image: isImageRow(r),
+    copies: copies, collate: copies >= 2 ? collate : true,
   }));
   try {
     const res = await fetch('/api/quote?token=' + encodeURIComponent(token), {
@@ -403,10 +521,15 @@ async function showQuote() {
 }
 
 function renderTotal(data) {
-  const rows = (data.items || []).map((it) => '<div class="line"><span>'+it.pages+' 页 · '+it.paper+' '+(it.color==='color'?'彩色':'黑白')+' · '+(it.duplex==='simplex'?'单面':it.duplex==='longEdge'?'双面长边':'双面短边')+'</span><b>¥'+Number(it.amount).toFixed(2)+'</b></div>').join('');
-  const binding = data.binding ? '<div class="line"><span>装订 · '+escapeHtml(data.binding.name)+(data.binding.optionName?'（'+escapeHtml(data.binding.optionName)+'）':'')+'</span><b>¥'+Number(data.binding.price).toFixed(2)+'</b></div>' : '';
+  const rows = (data.items || []).map((it) => {
+    const itemCopies = Math.max(1, Number(it.copies) || 1);
+    return '<div class="line"><span>'+it.pages+' 页'+(itemCopies > 1 ? ' × '+itemCopies+' 份' : '')+' · '+it.paper+' '+(it.color==='color'?'彩色':'黑白')+' · '+(it.duplex==='simplex'?'单面':it.duplex==='longEdge'?'双面长边':'双面短边')+'</span><b>¥'+Number(it.amount).toFixed(2)+'</b></div>';
+  }).join('');
+  const bindingCopies = Math.max(1, Number(data.binding && data.binding.copies) || 1);
+  const binding = data.binding ? '<div class="line"><span>装订 · '+escapeHtml(data.binding.name)+(data.binding.optionName?'（'+escapeHtml(data.binding.optionName)+'）':'')+(bindingCopies > 1 ? ' × '+bindingCopies+' 份' : '')+'</span><b>¥'+Number(data.binding.price).toFixed(2)+'</b></div>' : '';
+  const printedPages = data.printedPages != null ? data.printedPages : data.pages;
   totalEl.innerHTML = rows + binding
-    + '<div class="line"><span>打印页数合计</span><b>'+data.pages+' 页</b></div>'
+    + '<div class="line"><span>打印页数合计</span><b>'+printedPages+' 页</b></div>'
     + '<div class="big">¥'+Number(data.total).toFixed(2)+'</div>'
     + '<p class="hintline" style="text-align:center">最终以柜台确认为准，价格已包含阶梯优惠。</p>';
 }
@@ -416,11 +539,14 @@ document.getElementById('uploadBtn').onclick = async () => {
   if (quoting) return;
   if (!checkContact()) return;
   if (!cart.some((r) => !r.done && !r.error)) { await quote(); return; }
+  uploadCopies = copies;
+  uploadCollate = copies >= 2 ? collate : true;
   uploadNext();
 };
 document.getElementById('quoteBtn').onclick = showQuote;
 
 fillBindings();
+syncCopies();
 </script>
 </body>
 </html>`;
@@ -656,7 +782,7 @@ class ReceiveServer {
       return send(400, JSON.stringify({ ok: false, error: '无效的上传请求。' }), 'application/json; charset=utf-8');
     }
     const incoming = [];
-    const meta = { nickname: '', phone: '', paper: 'A4', color: 'mono', duplex: '', role: 'print' };
+    const meta = { nickname: '', phone: '', paper: 'A4', color: 'mono', duplex: '', role: 'print', copies: '1', collate: 'true' };
     let rejected = '';
     let pending = 0;
     let parseDone = false;
@@ -687,6 +813,8 @@ class ReceiveServer {
         meta.duplex = meta.paper === 'A3' ? 'shortEdge' : 'longEdge';
       }
       if (!['print', 'cover'].includes(meta.role)) meta.role = 'print';
+      const copies = Math.max(1, Math.min(99, Math.floor(Number(meta.copies)) || 1));
+      const collate = copies < 2 ? true : !['false', '0', 'off'].includes(String(meta.collate).toLowerCase());
 
       if (rejected) return fail(rejected);
       if (!incoming.length) return fail('没有收到文件。');
@@ -697,8 +825,12 @@ class ReceiveServer {
       file.requestedColor = meta.color;
       file.requestedDuplex = meta.duplex;
       file.role = meta.role;
+      if (meta.role !== 'cover') {
+        file.requestedCopies = copies;
+        file.requestedCollate = collate;
+      }
 
-      const contact = { nickname, phone, paper: meta.paper, color: meta.color, duplex: meta.duplex };
+      const contact = { nickname, phone, paper: meta.paper, color: meta.color, duplex: meta.duplex, copies, collate };
       let order = null;
       try {
         order = await this.quote(incoming, contact);
@@ -775,4 +907,4 @@ class ReceiveServer {
   }
 }
 
-module.exports = { ReceiveServer, lanAddress };
+module.exports = { ReceiveServer, lanAddress, mobilePage };
