@@ -21,6 +21,7 @@ export function AppSettings({ open, settings, receive, initialAnchor, priceUnloc
     if (open) setAnchor(initialAnchor || 'price');
   }, [open, initialAnchor]);
   const update = (patch) => onChange?.({ ...settings, ...patch });
+  const securityLocked = !!(security?.enabled && security?.credential && !priceUnlocked);
   const sections = [
     { id: 'price', label: '打印价格与项目' },
     { id: 'binding', label: '装订与封面' },
