@@ -23,6 +23,9 @@ jobs:
         run: node tools/build-prefs.js
       - name: Build installer UI
         run: node tools/build-installer-ui.js
+      - name: Check installer path validation
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File tools/test-installer-path.ps1
+        shell: pwsh
       - name: Run checks
         run: |
           node tools/test-specs.mjs

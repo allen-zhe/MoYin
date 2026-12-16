@@ -1627,7 +1627,13 @@ namespace MoPrintInstaller
                     return false;
                 }
                 char[] invalidName = Path.GetInvalidFileNameChars();
-                string[] segments = full.Split(new char[] { '\\', '/' }, StringSplitOptions.RemoveEmptyEntries);
+                string root = Path.GetPathRoot(full);
+                string relative = full;
+                if (!string.IsNullOrEmpty(root) && full.Length > root.Length)
+                {
+                    relative = full.Substring(root.Length);
+                }
+                string[] segments = relative.Split(new char[] { '\\', '/' }, StringSplitOptions.RemoveEmptyEntries);
                 for (int i = 0; i < segments.Length; i++)
                 {
                     if (segments[i].IndexOfAny(invalidName) >= 0)
@@ -1636,7 +1642,6 @@ namespace MoPrintInstaller
                         return false;
                     }
                 }
-                string root = Path.GetPathRoot(full);
                 if (!string.IsNullOrEmpty(root))
                 {
                     DriveInfo drive = new DriveInfo(root);
