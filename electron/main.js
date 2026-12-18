@@ -11,6 +11,10 @@ const { pathToFileURL } = require('url');
 const { read: readState, save: saveState, flush: flushStore, dataDir } = require('./store');
 const { printHtml, printImages, imagesToHtml, listPrinters, listStatus } = require('./printer');
 const { ReceiveServer } = require('./receiver');
+const { loadTls } = require('./receiveTls');
+const { cleanupReceived } = require('./receiveCleanup');
+const { quoteCart, createOrder } = require('./mobileOrder');
+const { enqueue, pendingOrders } = require('./inbox');
 const { exportImagesPdf } = require('./pdfExport');
 const { OFFICE_EXT, isOfficePath, convertOffice, prepareOfficeFile } = require('./office');
 const { PDFDocument } = require('pdf-lib');
@@ -54,12 +58,6 @@ const MIME = {
 };
 
 const SUPPORTED_EXT = new Set(['.pdf', '.png', '.jpg', '.jpeg', '.webp', '.gif', '.bmp', '.tif', '.tiff', '.txt', ...OFFICE_EXT]);
-const IMAGE_EXT = new Set(['.jpg', '.jpeg', '.png', '.webp', '.bmp', '.gif', '.tif', '.tiff']);
-
-function isImageFileExt(ext) {
-  const value = String(ext || '').toLowerCase();
-  return IMAGE_EXT.has(value) || IMAGE_EXT.has(`.${value}`);
-}
 
 function makeId(prefix = '') {
   return `${prefix}${crypto.randomUUID()}`;
@@ -214,12 +212,8 @@ function createQuickWindow() {
   return { created: true };
 }
 
-async function startReceive(port) {
-  if (receiveServer && receiveServer.info().running) {
-    const current = receiveServer.info();
-    if (!port || Number(port) === current.port) return current;
-    await receiveServer.stop();
-  }
+async function startReceive(port, tlsConfig = readState().settings.receiveTls) {
+
   if (!receiveServer) {
     receiveServer = new ReceiveServer({
       resolveDir: () => {
@@ -227,24 +221,25 @@ async function startReceive(port) {
       },
       quote: (files, contact) => quoteReceiveOrder(files, contact),
       getBindings: () => bindingsForMobile(),
-      quoteCart: (payload) => quoteCart(payload),
+      quoteCart: (payload) => quoteCart(readState(), payload),
       onFiles: async (files, contact, order) => {
         const payload = { files, contact, order };
+        enqueue(dataDir(), payload);
         try {
-          const pendingPath = path.join(dataDir(), 'received-files.json');
-          fs.writeFileSync(pendingPath, JSON.stringify(payload, null, 2), 'utf8');
-        } catch (err) { console.error('[receive] pending write', err); }
-        if (mainWindow && !mainWindow.isDestroyed()) {
-          if (!mainWindow.isVisible()) mainWindow.show();
-          mainWindow.webContents.send('receive:files', payload);
-        }
+          if (mainWindow && !mainWindow.isDestroyed()) {
+            if (!mainWindow.isVisible()) mainWindow.show();
+            mainWindow.webContents.send('receive:files', payload);
+          }
+        } catch (err) { console.error('[receive] queued for recovery', err); }
       },
       onLog: (msg) => console.log('[receive]', msg),
     });
   }
-  const info = await receiveServer.start(port || 18666);
-  if (mainWindow) mainWindow.webContents.send('receive:info', info);
-  return info;
+  try {
+    return await receiveServer.start(port || 18666, tlsConfig);
+  } finally {
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('receive:info', receiveServer.info());
+  }
 }
 
 async function stopReceive() {
@@ -391,168 +386,27 @@ function normalizeError(err) {
   return err && err.message ? err.message : String(err);
 }
 
-// 与渲染进程 src/lib/pricing.js 保持一致的计价逻辑（主进程用于手机报价）
-function calcItemAmount(count, item) {
-  const n = Math.max(0, Number(count) || 0);
-  const base = Math.max(0, Number(item?.price) || 0);
-  const mode = item?.priceMode === 'volume' || item?.priceMode === 'progressive' ? item.priceMode : 'flat';
-  const tiers = (Array.isArray(item?.tiers) ? item.tiers : [])
-    .map((t) => ({ qty: Math.max(0, Math.floor(Number(t?.qty) || 0)), price: Math.max(0, Number(t?.price) || 0) }))
-    .filter((t) => t.qty > 0)
-    .sort((a, b) => a.qty - b.qty);
-
-  let amount = n * base;
-  if (tiers.length && mode === 'volume') {
-    let unit = base;
-    for (const t of tiers) if (n >= t.qty) unit = t.price;
-    amount = n * unit;
-  } else if (tiers.length && mode === 'progressive') {
-    let prev = 0;
-    let unit = base;
-    amount = 0;
-    for (const t of tiers) {
-      if (n <= prev) break;
-      const upto = Math.min(n, t.qty);
-      amount += (upto - prev) * unit;
-      prev = upto;
-      unit = t.price;
-    }
-    if (n > prev) amount += (n - prev) * unit;
-  }
-
-  const discount = item?.amountDiscount;
-  if (discount?.enabled) {
-    const threshold = Math.max(0, Number(discount.threshold) || 0);
-    const rate = Number(discount.rate);
-    if (rate > 0 && rate <= 1 && amount >= threshold && amount > 0) amount *= rate;
-  }
-  return Math.round(amount * 100) / 100;
-}
-
-// 按「纸张 + 颜色 + 双面」找到价格方案里的项目（找不到时逐级放宽）
-function schemeItemFor(list, paper, color, duplex) {
-  const items = list || [];
-  return items.find((i) => i.paper === paper && i.color === color && (i.duplex || 'simplex') === (duplex || 'simplex'))
-    || items.find((i) => i.paper === paper && i.color === color)
-    || items.find((i) => i.paper === paper && (i.duplex || 'simplex') === (duplex || 'simplex'))
-    || items.find((i) => i.paper === paper)
-    || items[0];
-}
-
-// 单一文件报价：页数 + 规格 → 金额（含阶梯价与满额折扣）
-function quoteOneFile(pages, spec) {
-  const state = readState();
-  const scheme = (state.schemes || []).find((s) => s.id === state.activeSchemeId) || (state.schemes || [])[0];
-  const item = schemeItemFor(scheme?.items, spec.paper, spec.color, spec.duplex);
-  const unit = item?.unit || '面';
-  const count = unit === '张' ? Math.ceil(Math.max(0, pages) / (spec.duplex && spec.duplex !== 'simplex' ? 2 : 1)) : Math.max(0, pages);
-  return { item, unit, count, amount: calcItemAmount(count, item) };
-}
-
-// 手机端上传单个文件后的报价（规格来自该文件自己的选择）
+// 提交和试算共用同一套价格规则，提交时重新读取实际页数。
 async function quoteReceiveOrder(files, contact) {
-  const items = [];
-  let pages = 0;
-  let printedPages = 0;
-  let amount = 0;
   for (const file of files) {
-    let filePages = 1;
-    if (file.ext === 'pdf') {
-      try {
+    if (file.role === 'cover') continue;
+    file.pages = 1;
+    try {
+      if (file.ext === 'pdf') {
         const doc = await PDFDocument.load(await fs.promises.readFile(file.path), { ignoreEncryption: true, updateMetadata: false });
-        filePages = doc.getPageCount();
-      } catch { filePages = 1; }
-    } else if (isOfficePath(file.path)) {
-      try {
+        file.pages = doc.getPageCount();
+      } else if (isOfficePath(file.path)) {
         const converted = await prepareOfficeFile(file.path, officeEngineSetting());
         file.convertedPdf = converted.pdfPath;
-        filePages = converted.pages || 1;
-      } catch { filePages = 1; }
-    }
-    file.pages = filePages;
-    if (file.role === 'cover') continue;
-    const duplex = isImageFileExt(file.ext) ? 'simplex' : (file.requestedDuplex || contact.duplex || 'longEdge');
-    const copies = Math.max(1, Math.min(99, Math.floor(Number(file.requestedCopies ?? contact.copies)) || 1));
-    const collate = copies < 2 ? true : (file.requestedCollate ?? contact.collate) !== false;
-    const spec = {
-      paper: file.requestedPaper || contact.paper || 'A4',
-      color: file.requestedColor || contact.color || 'mono',
-      duplex,
-    };
-    const priced = quoteOneFile(filePages, spec);
-    const baseAmount = Math.round(priced.amount * 100) / 100;
-    const lineAmount = Math.round(baseAmount * copies * 100) / 100;
-    file.pricedAmount = lineAmount;
-    file.requestedCopies = copies;
-    file.requestedCollate = collate;
-    pages += filePages;
-    printedPages += filePages * copies;
-    amount += lineAmount;
-    items.push({
-      fileId: file.id, name: file.name, pages: filePages, paper: spec.paper, color: spec.color, duplex: spec.duplex,
-      copies, collate, baseAmount, amount: lineAmount,
-      itemId: priced.item?.id || '', itemName: priced.item?.name || '', unit: priced.unit, billable: priced.count,
-    });
-  }
-  const orderItemId = items.find((item) => item.itemId)?.itemId || '';
-  return {
-    no: `M${Date.now().toString(36).toUpperCase().slice(-6)}`,
-    pages,
-    printedPages,
-    amount: Math.round(amount * 100) / 100,
-    items,
-    copies: items.length && items.every((item) => item.copies === items[0].copies) ? items[0].copies : null,
-    collate: items.length && items.every((item) => item.collate === items[0].collate) ? items[0].collate : null,
-    itemId: orderItemId,
-    paper: contact.paper,
-    color: contact.color,
-    duplex: contact.duplex,
-    createdAt: Date.now(),
-  };
-}
-
-// 手机端「查看价格」：按每个文件的规格 + 装订，统一算总额
-function quoteCart(payload) {
-  const state = readState();
-  const bindings = state.settings.bindings || [];
-  const items = (payload?.items || []).map((it) => {
-    const spec = {
-      paper: ['A4', 'A3'].includes(it.paper) ? it.paper : 'A4',
-      color: it.color === 'color' ? 'color' : 'mono',
-      duplex: it.image ? 'simplex' : (['simplex', 'longEdge', 'shortEdge'].includes(it.duplex) ? it.duplex : 'longEdge'),
-    };
-    const pages = Math.max(1, Math.floor(Number(it.pages) || 1));
-    const copies = Math.max(1, Math.min(99, Math.floor(Number(it.copies)) || 1));
-    const collate = copies < 2 ? true : it.collate !== false;
-    const priced = quoteOneFile(pages, spec);
-    const baseAmount = Math.round(priced.amount * 100) / 100;
-    return {
-      pages, ...spec, copies, collate, baseAmount,
-      amount: Math.round(baseAmount * copies * 100) / 100,
-      itemName: priced.item?.name || '', billable: priced.count, unit: priced.unit,
-    };
-  });
-  const totalPages = items.reduce((s, it) => s + it.pages, 0);
-  const printedPages = items.reduce((s, it) => s + it.pages * it.copies, 0);
-  const printAmount = items.reduce((s, it) => s + it.amount, 0);
-
-  let bindingInfo = null;
-  const wanted = payload?.binding;
-  if (wanted && wanted.id && wanted.id !== 'none') {
-    const b = bindings.find((x) => x.id === wanted.id);
-    if (b) {
-      const opt = (b.options || []).find((o) => o.id === wanted.optionId);
-      const extra = Number(opt?.price) || 0;
-      const basePrice = Math.round(((Number(b.price) || 0) + extra) * 100) / 100;
-      const bindingCopies = items.length ? Math.max(...items.map((item) => item.copies)) : 1;
-      bindingInfo = {
-        id: b.id, name: b.name, optionName: opt?.name || (wanted.random ? '随机颜色' : ''),
-        basePrice, copies: bindingCopies, price: Math.round(basePrice * bindingCopies * 100) / 100,
-      };
+        file.pages = converted.pages || 1;
+      } else if (file.ext === 'txt') {
+        file.estimated = true;
+      }
+    } catch {
+      file.estimated = true;
     }
   }
-  const total = Math.round((printAmount + (bindingInfo?.price || 0)) * 100) / 100;
-  return { items, pages: totalPages, printedPages, printAmount: Math.round(printAmount * 100) / 100, binding: bindingInfo, total };
+  return createOrder(readState(), files, contact);
 }
 
 function bindingsForMobile() {
@@ -573,13 +427,8 @@ function registerIpc() {
   ipcMain.handle('app:init', () => {
     const state = readState();
     let pendingReceived = [];
-    try {
-      const p = path.join(dataDir(), 'received-files.json');
-      if (fs.existsSync(p)) {
-        pendingReceived = JSON.parse(fs.readFileSync(p, 'utf8'));
-        fs.unlinkSync(p);
-      }
-    } catch { /* ignore */ }
+    try { pendingReceived = pendingOrders(dataDir()); }
+    catch (err) { console.error('[receive] inbox read failed', err); }
     return {
       state,
       version: app.getVersion(),
@@ -592,8 +441,14 @@ function registerIpc() {
     };
   });
 
-  ipcMain.handle('state:save', (_e, state) => {
+  ipcMain.handle('state:save', async (_e, state, cleanupJobId) => {
     const saved = saveState(state);
+    if (cleanupJobId) {
+      // 先落盘再移动原件，写入失败必须中止清理，不能依赖两端的防抖时间差。
+      flushStore({ strict: true });
+      const cleanup = await cleanupReceived(saved, cleanupJobId, (file) => shell.trashItem(file));
+      return { ok: true, updatedAt: saved.updatedAt, cleanup };
+    }
     return { ok: true, updatedAt: saved.updatedAt };
   });
 
@@ -742,11 +597,8 @@ function registerIpc() {
   });
 
   ipcMain.handle('files:create-stack-folder', async (_e, { parent, name }) => {
-    const safe = String(name || '堆叠').replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_').trim() || '堆叠';
     const base = parent || path.join(app.getPath('documents'), '墨印堆叠');
-    const target = path.join(base, safe);
-    await fs.promises.mkdir(target, { recursive: true });
-    return { path: target, name: safe };
+    return require('./stackFolder').createStackFolder(base, name);
   });
 
   ipcMain.handle('files:reveal', async (_e, p) => {
@@ -759,15 +611,6 @@ function registerIpc() {
     if (!p) return false;
     const err = await shell.openPath(p);
     return !err;
-  });
-
-  ipcMain.handle('files:trash', async (_e, p) => {
-    try {
-      await shell.trashItem(p);
-      return { ok: true };
-    } catch (err) {
-      return { ok: false, error: normalizeError(err) };
-    }
   });
 
   ipcMain.handle('erp:request', async (_e, payload = {}) => {
@@ -820,7 +663,23 @@ function registerIpc() {
   });
 
   ipcMain.handle('receive:info', () => (receiveServer ? receiveServer.info() : { running: false, port: 0, url: '' }));
-  ipcMain.handle('receive:start', async (_e, port) => startReceive(port));
+  ipcMain.handle('receive:diagnose', (_e, address) => receiveServer
+    ? receiveServer.diagnose(address)
+    : { running: false, url: '', interfaces: [] });
+  ipcMain.handle('receive:pickPem', async (_e, kind) => {
+    const result = await dialog.showOpenDialog(mainWindow, {
+      title: kind === 'key' ? '选择未加口令的 PEM 私钥' : '选择完整证书链',
+      properties: ['openFile'], filters: [
+        { name: 'PEM', extensions: kind === 'key' ? ['pem', 'key'] : ['pem', 'crt', 'cer'] },
+      ],
+    });
+    return result.filePaths[0] || '';
+  });
+  ipcMain.handle('receive:validateTls', (_e, config) => {
+    try { return { expires: loadTls(config)?.expires }; }
+    catch (err) { return { error: err.message }; }
+  });
+  ipcMain.handle('receive:start', async (_e, port, config) => startReceive(port, config));
   ipcMain.handle('receive:stop', () => stopReceive());
 
   ipcMain.handle('watch:start', (_e, dir) => { startWatcher(dir); return { ok: true, dir }; });
@@ -848,6 +707,20 @@ function registerIpc() {
     } catch (err) { return []; }
   });
 
+  // 主窗口是客户和累计金额的唯一持久化来源。独立窗口初始化时主动请求最新快照，
+  // 避免读到防抖保存前的旧顾客或旧金额。
+  ipcMain.on('quick:sync', (event, snapshot) => {
+    if (event.sender === mainWindow?.webContents && quickWindow && !quickWindow.isDestroyed()) {
+      quickWindow.webContents.send('quick:snapshot', snapshot);
+    }
+  });
+  for (const channel of ['quick:ready', 'quick:customer']) {
+    ipcMain.on(channel, (event, change) => {
+      if (event.sender === quickWindow?.webContents && mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send(channel, change);
+      }
+    });
+  }
   ipcMain.handle('quick:open', () => createQuickWindow());
 
   ipcMain.handle('window:minimize', () => mainWindow?.minimize());

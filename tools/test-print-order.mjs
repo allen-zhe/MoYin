@@ -34,6 +34,9 @@ assert.deepEqual(
   'single copy needs no blank',
 );
 assert.deepEqual(buildPrintOrder(0, 3, true, 'simplex'), []);
+assert.deepEqual(buildPrintOrder(3, 2, false, 'longEdge'), [0, 1, 0, 1, 2, -1, 2]);
+assert.deepEqual(buildPrintOrder(1, 2, false, 'shortEdge'), [0, -1, 0]);
+assert.deepEqual(buildPrintOrder(4, 2, false, 'shortEdge'), [0, 1, 0, 1, 2, 3, 2, 3]);
 
 assert.deepEqual(
   buildOrientationOrder([0, 1, 2, -1, 0, 1, 2], [false, true, false], true),

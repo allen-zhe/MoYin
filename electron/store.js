@@ -2,6 +2,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const { acknowledge } = require('./inbox');
 const { app } = require('electron');
 const { createDefaultState, normalizeState } = require('./defaults');
 
@@ -34,6 +35,8 @@ function writeNow(data) {
   const tmp = `${target}.${process.pid}.tmp`;
   fs.writeFileSync(tmp, JSON.stringify(data, null, 2), 'utf8');
   fs.renameSync(tmp, target);
+  try { acknowledge(path.dirname(target), data.stacks); }
+  catch (err) { console.error('[receive] acknowledge failed', err); }
 }
 
 function save(next) {
@@ -55,13 +58,16 @@ function save(next) {
   return cache;
 }
 
-function flush() {
+function flush({ strict = false } = {}) {
   if (writeTimer) {
     clearTimeout(writeTimer);
     writeTimer = null;
   }
   if (pending) {
-    try { writeNow(pending); } catch (err) { console.error('[store] flush failed', err); }
+    try { writeNow(pending); } catch (err) {
+      if (strict) throw err;
+      console.error('[store] flush failed', err);
+    }
     pending = null;
   }
 }

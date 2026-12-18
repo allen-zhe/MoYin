@@ -16,3 +16,7 @@ build/MoPrint.PrintJob.exe
 build/MoPrint.OfficeConv.exe
 build/MoPrint.InstallerUI.exe
 build/InstallerUiBuildInfo.cs
+*.pem
+*.key
+*.pfx
+*.p12

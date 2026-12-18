@@ -1,6 +1,6 @@
 {
   "name": "moprint",
-  "version": "1.5.7",
+  "version": "1.5.13",
   "private": true,
   "description": "墨印 MoPrint - 免费开源的本地打印工作台",
   "author": "allen-zhe",
@@ -44,6 +44,7 @@
     "files": [
       "dist/**/*",
       "electron/**/*",
+      "!**/*.{pem,key,pfx,p12}",
       "build/icon.png",
       "build/icon.ico",
       "LICENSE",

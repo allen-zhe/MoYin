@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import * as pdfjsLib from 'pdfjs-dist';
+import { parsePageRange } from './format.js';
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = workerUrl;
@@ -63,25 +64,6 @@ export async function renderPdfThumb(path, width = 300) {
     thumbCache.delete(key);
     throw err;
   }
-}
-
-function parsePageRange(range, total, fallbackAll = true) {
-  if (!range || !String(range).trim()) return fallbackAll ? Array.from({ length: total }, (_, i) => i + 1) : [];
-  const pages = new Set();
-  for (const part of String(range).split(',')) {
-    const token = part.trim();
-    if (!token) continue;
-    const m = token.match(/^(\d+)\s*[-~]\s*(\d+)$/);
-    if (m) {
-      const a = Math.max(1, Number(m[1]));
-      const b = Math.min(total, Number(m[2]));
-      for (let i = Math.min(a, b); i <= Math.max(a, b); i += 1) pages.add(i);
-    } else if (/^\d+$/.test(token)) {
-      const n = Number(token);
-      if (n >= 1 && n <= total) pages.add(n);
-    }
-  }
-  return [...pages].sort((a, b) => a - b);
 }
 
 const pageCache = new Map();

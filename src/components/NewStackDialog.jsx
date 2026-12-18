@@ -14,7 +14,8 @@ export function NewStackDialog({ open, defaultName, defaultLocation, paths, onCl
     setLocation(defaultLocation || '');
     setError('');
     setBusy(false);
-  }, [open, defaultName, defaultLocation]);
+    // 打开后保留手动输入。目录切换和后台收单都可能触发父组件刷新。
+  }, [open]);
 
   const pick = async () => {
     const dir = await onPickLocation?.();
@@ -23,7 +24,7 @@ export function NewStackDialog({ open, defaultName, defaultLocation, paths, onCl
 
   const submit = async (e) => {
     e.preventDefault();
-    if (!name.trim()) return;
+    if (busy || !name.trim()) return;
     setBusy(true);
     setError('');
     try {
@@ -49,13 +50,13 @@ export function NewStackDialog({ open, defaultName, defaultLocation, paths, onCl
       )}
     >
       <form className="new-stack-form" onSubmit={submit}>
-        <Field label="保存位置" hint="创建一个文件夹，放入文件后会自动读取。空文件夹也会保留。">
+        <Field label="保存位置" hint="创建独立文件夹。已有同名目录时会加后缀，旧文件保持原样。">
           <div className="path-picker">
             <input className="control input" value={location} placeholder="选择一个文件夹，如桌面" onChange={(e) => setLocation(e.target.value)} />
             <Button variant="ghost" size="sm" icon={FolderOpen} type="button" onClick={pick}>选择位置</Button>
           </div>
         </Field>
-        <Field label="堆叠名称">
+        <Field label="堆叠名称" hint="默认与自动整理共用空号，归档或删除后可复用。也可直接输入自定义名称。">
           <input className="control input" value={name} onChange={(e) => setName(e.target.value)} maxLength={80} autoFocus />
         </Field>
         {error ? <p className="form-error">{error}</p> : null}

@@ -74,7 +74,7 @@ export function ImpositionDialog({ open, files, item, initialMode, dpi = 300, on
         const pages = [];
         for (const file of files || []) {
           const rendered = await renderFilePages(file, item, { dpi });
-          pages.push(...rendered.map((p) => ({ ...p, width: p.width, height: p.height })));
+          pages.push(...rendered.map((p) => ({ ...p, fileId: file.id })));
           if (run !== runRef.current) return;
         }
         if (!pages.length) throw new Error('没有可拼版的页面。');
@@ -93,9 +93,11 @@ export function ImpositionDialog({ open, files, item, initialMode, dpi = 300, on
   }
 
   function print() {
-    if (!sheets.length) return;
+    if (!sheets.length || busy) return;
     const sheetLandscape = sheets[0].width > sheets[0].height;
-    onPrint?.({ sheets, paper: output.paper, landscape: sheetLandscape, coverage: coverageOf(sheets), mode });
+    const usedFiles = mode === 'long' ? images : mode === 'repeat'
+      ? files.filter((f) => f.id === (sourcePages[sourceIndex] || sourcePages[0])?.fileId) : files;
+    onPrint?.({ sheets, paper: output.paper, landscape: sheetLandscape, coverage: coverageOf(sheets), mode, usedFiles });
   }
 
   const modeInfo = MODES.find((m) => m.id === mode);

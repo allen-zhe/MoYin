@@ -45,6 +45,7 @@ function createDefaultState() {
       printTableWidth: 1860,
       receiveEnabled: true,
       receivePort: 18666,
+      receiveTls: { enabled: false, hostname: '', certPath: '', keyPath: '' },
       alwaysOnTop: false,
       quickAlwaysOnTop: false,
       updateCheck: true,
@@ -86,7 +87,8 @@ function createDefaultState() {
     stacks: [],
     payments: [],
     tasks: [],
-    counters: { serial: 1, stackSeq: 1, totalRevenue: 0 },
+    customers: [],
+    counters: { serial: 1, totalRevenue: 0 },
     quick: {
       customer: '散客',
       amount: 0,
@@ -112,6 +114,7 @@ function normalizeState(input) {
     quick: { ...base.quick, ...(input.quick || {}) },
   };
   state.schemes = Array.isArray(input.schemes) && input.schemes.length ? input.schemes : base.schemes;
+  state.customers = Array.isArray(input.customers) ? input.customers.filter((c) => c?.id && typeof c.name === 'string') : [];
   state.stacks = Array.isArray(input.stacks) ? input.stacks : [];
   state.payments = Array.isArray(input.payments) ? input.payments : [];
   state.tasks = Array.isArray(input.tasks) ? input.tasks.slice(0, 120) : [];

@@ -112,6 +112,8 @@ async function printImages(job, context = {}) {
       paper: job.pageSize || job.item?.paper || 'A4',
       landscape: !!job.landscape,
       orientations: orientationOrder,
+      scale: job.item?.scale || 'fit',
+      widthsPt: job.widthsPt || [],
       color: job.color !== undefined ? !!job.color : job.item?.color !== 'mono',
       duplex,
       copies,

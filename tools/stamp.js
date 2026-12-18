@@ -2,6 +2,7 @@
 
 const path = require('path');
 const fs = require('fs');
+const fileVersion = require('../package.json').version + '.0';
 
 (async () => {
   const { rcedit } = await import('rcedit');
@@ -17,8 +18,8 @@ const fs = require('fs');
     }
     await rcedit(exe, {
       icon,
-      'file-version': '1.5.7.0',
-      'product-version': '1.5.7.0',
+      'file-version': fileVersion,
+      'product-version': fileVersion,
       'version-string': {
         CompanyName: 'allen-zhe',
         FileDescription: '墨印 MoPrint',

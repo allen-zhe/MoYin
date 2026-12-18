@@ -1,5 +1,5 @@
 import { renderPdfPages, renderImagePage, isPdf, isImage, isOffice, toLocalUrl } from './pdf.js';
-import { filePages } from './format.js';
+import { filePages, parsePageRange } from './format.js';
 import { VIRTUAL_PDF_NAME } from './virtualPrinter.js';
 
 function escapeHtml(s) {
@@ -74,11 +74,12 @@ async function renderTextPages(file, item, dpi = 300) {
       y = margin + fontSize;
     }
   }
-  pages.push({ dataUrl: canvas.toDataURL('image/png'), width, height, blank: false });
+  if (!pages.length || y > margin + fontSize) pages.push({ dataUrl: canvas.toDataURL('image/png'), width, height, blank: false });
   return pages;
 }
 
 export async function renderFilePages(file, item, { dpi = 300, range = '', onProgress } = {}) {
+  if (dpi === 'auto') dpi = isImage(file) ? 600 : 300;
   const ext = String(file.ext || '').toLowerCase();
   if (ext === 'pdf') {
     return renderPdfPages(file.path, { dpi, range, onPage: (n, total) => onProgress?.(n, total) });
@@ -93,9 +94,11 @@ export async function renderFilePages(file, item, { dpi = 300, range = '', onPro
     return renderPdfPages(pdfPath, { dpi, range, onPage: (n, total) => onProgress?.(n, total) });
   }
   if (ext === 'txt') {
-    return renderTextPages(file, item, dpi);
+    const pages = await renderTextPages(file, item, dpi);
+    return parsePageRange(range, pages.length).map((n) => pages[n - 1]);
   }
   if (isImage(file)) {
+    if (!parsePageRange(range, 1).length) return [];
     return [await renderImagePage(file.path, dpi)];
   }
   throw new Error(`暂不支持 ${ext.toUpperCase()} 格式，请先转为 PDF 或图片。`);
@@ -133,14 +136,17 @@ export async function preparePrint(files, item, options = {}) {
     if (!filtered.length) continue;
     fileSummaries.push({ ...file, printedPages: filtered.length });
     for (const p of filtered) {
-      pages.push({ ...p, fileId: file.id, fileName: file.name });
+      // 实际大小以点（1/72 英寸）跨进程传递，不能用取决于渲染 DPI 的画布宽度。
+      // PDF 原生单位为点，文本按 A4 排版，普通图片按 96 像素每英寸换算。
+      const widthPt = isImage(file) ? p.width * 72 / 96 : file.ext === 'txt' ? 210 * 72 / 25.4 : p.width;
+      pages.push({ ...p, widthPt });
       const area = (p.width || 1) * (p.height || 1);
       coverageWeight += (p.coverage || 0) * area;
       coverageArea += area;
     }
   }
 
-  if (!pages.length) throw new Error('没有可打印的页面。');
+  if (!pages.length) return { pages: 0, files: [] };
   const forced = item.orientation === 'landscape' ? true : item.orientation === 'portrait' ? false : null;
   const orientations = pages.map((p) => forced === null ? (p.width > p.height * 1.12) : forced);
   const landscape = orientations[0];
@@ -162,11 +168,6 @@ export async function preparePrint(files, item, options = {}) {
 ${pages.map((p, i) => `<div class="sheet"><img src="${p.dataUrl}" alt="" style="object-fit:${objectFit};${item.scale === 'actual' ? 'width:auto;height:auto;max-width:100%;max-height:100%' : ''}"><span class="num">${i + 1}</span></div>`).join('')}
 </body></html>`;
 
-  if (item.duplex && item.duplex !== 'simplex' && pages.length % 2 === 1) {
-    // The printer handles duplex; a trailing blank sheet keeps the next job from
-    // starting on the back of the last page in some drivers.
-  }
-
   return {
     html,
     pages: pages.length,
@@ -174,6 +175,7 @@ ${pages.map((p, i) => `<div class="sheet"><img src="${p.dataUrl}" alt="" style="
     paper: item.paper || 'A4',
     landscape,
     orientations,
+    widthsPt: pages.map((page) => page.widthPt),
     pageCss,
     copies: Math.max(1, Number(copies) || 1),
     coverage: coverageArea ? coverageWeight / coverageArea : 0,
@@ -192,12 +194,14 @@ export function sheetsToHtml(sheets, paper, landscape) {
   </style></head><body>${sheets.map((s) => `<div class="sheet"><img src="${s.dataUrl}" alt=""></div>`).join('')}</body></html>`;
 }
 
-export async function executePrint({ html, images, orientations, item, copies, paper, landscape, simulate, jobId, label, collate }) {
+export async function executePrint({ html, images, orientations, widthsPt, item, copies, paper, landscape, simulate, jobId, label, collate }) {
   const collateOn = collate !== false;
   if (item?.printer === VIRTUAL_PDF_NAME) {
     return window.cloudPrint.exportPdf({
       images,
       orientations,
+      widthsPt,
+      collate: collateOn,
       copies,
       pageSize: paper || item.paper || 'A4',
       landscape: !!landscape,
@@ -208,6 +212,7 @@ export async function executePrint({ html, images, orientations, item, copies, p
   if (images?.length && window.cloudPrint.printImages) {
     const result = await window.cloudPrint.printImages({
       images,
+      widthsPt,
       jobId,
       deviceName: item.printer || '',
       item,

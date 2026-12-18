@@ -20,6 +20,8 @@ internal sealed class JobConfig
     public bool? collate { get; set; }
     public List<int> pageOrder { get; set; }
     public List<bool> orientations { get; set; }
+    public string scale { get; set; }
+    public List<float> widthsPt { get; set; }
     public string devmodeFile { get; set; }
     public string outputFile { get; set; }
 }
@@ -151,10 +153,10 @@ internal static class PrintJob
                             loadedImage = Image.FromFile(cfg.images[imageIndex]);
                             loadedIndex = imageIndex;
                         }
-                        // e.PageBounds 的单位是 1/100 英寸；按打印机 DPI 换算成目标像素，
-                        // 才能正确判断位图是否接近 1:1，从而避免 600 DPI 下每页做昂贵的重采样。
-                        float targetWidth = e.PageBounds.Width * e.Graphics.DpiX / 100f;
-                        float targetHeight = e.PageBounds.Height * e.Graphics.DpiY / 100f;
+                        float widthPt = cfg.widthsPt != null && imageIndex < cfg.widthsPt.Count ? cfg.widthsPt[imageIndex] : 0;
+                        RectangleF target = ImageBounds(e.Graphics.VisibleClipBounds, loadedImage.Size, cfg.scale, widthPt);
+                        float targetWidth = target.Width * e.Graphics.DpiX / 100f;
+                        float targetHeight = target.Height * e.Graphics.DpiY / 100f;
                         float sx = targetWidth / Math.Max(1, loadedImage.Width);
                         float sy = targetHeight / Math.Max(1, loadedImage.Height);
                         bool nearOneToOne = sx > 0.92f && sx < 1.08f && sy > 0.92f && sy < 1.08f;
@@ -165,7 +167,7 @@ internal static class PrintJob
                         e.Graphics.SmoothingMode = SmoothingMode.None;
                         e.Graphics.CompositingMode = CompositingMode.SourceCopy;
                         e.Graphics.CompositingQuality = CompositingQuality.HighSpeed;
-                        e.Graphics.DrawImage(loadedImage, e.PageBounds);
+                        e.Graphics.DrawImage(loadedImage, target);
                     }
                     index += 1;
                     e.HasMorePages = index < pageOrder.Count;
@@ -192,6 +194,18 @@ internal static class PrintJob
             Console.Error.WriteLine(ex.Message);
             return 6;
         }
+    }
+
+    // Print graphics use hundredths of an inch. The clip excludes hardware margins.
+    internal static RectangleF ImageBounds(RectangleF area, Size image, string scale, float widthPt)
+    {
+        float sx = area.Width / image.Width;
+        float sy = area.Height / image.Height;
+        float factor = scale == "fill" ? Math.Max(sx, sy) : Math.Min(sx, sy);
+        if (scale == "actual" && widthPt > 0) factor = widthPt * 100f / 72f / image.Width;
+        float width = image.Width * factor;
+        float height = image.Height * factor;
+        return new RectangleF(area.Left + (area.Width - width) / 2, area.Top + (area.Height - height) / 2, width, height);
     }
 
     private static PaperSize FindPaper(PrinterSettings settings, string name, bool landscape)
@@ -244,6 +258,18 @@ internal static class PrintJob
             {
                 for (int page = 0; page < pages; page += 1) order.Add(page);
                 if (duplex && pages % 2 == 1 && copy < copies - 1) order.Add(-1);
+            }
+        }
+        else if (duplex)
+        {
+            for (int front = 0; front < pages; front += 2)
+            {
+                for (int copy = 0; copy < copies; copy += 1)
+                {
+                    order.Add(front);
+                    if (front + 1 < pages) order.Add(front + 1);
+                    else if (copy < copies - 1) order.Add(-1);
+                }
             }
         }
         else

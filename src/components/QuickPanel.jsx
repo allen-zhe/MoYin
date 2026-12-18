@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ExternalLink, Tags, Trash2, PackagePlus, Minus, Plus, GripVertical, Printer } from 'lucide-react';
+import { ExternalLink, Tags, Trash2, UserRound, ChevronDown, Zap, Minus, Plus, GripVertical, Printer } from 'lucide-react';
 import { money } from '../lib/format.js';
 
 function slotTone(item) {
@@ -10,8 +10,9 @@ function slotTone(item) {
 
 export function QuickPanel({
   slots, items, activeScheme, quick, printers, onDropFiles, onPrintLabel,
-  onOpenWindow, onClear, onCopies, onOpenSettings, onReorder, onDropStack, compact = false,
+  onOpenWindow, onCustomer, onClear, onCopies, onOpenSettings, onReorder, onDropStack, compact = false,
 }) {
+  const [labelBusy, setLabelBusy] = useState(false);
   const [dragSlot, setDragSlot] = useState(-1);
   const displayPrinter = (item) => {
     const exact = item?.printer ? printers.find((p) => p.name === item.printer || p.displayName === item.printer) : null;
@@ -20,34 +21,35 @@ export function QuickPanel({
 
   return (
     <aside className={`quick-panel ${compact ? 'compact' : ''}`}>
-      <div className="quick-head">
-        <div className="quick-customer">
-          <span>客户</span>
-          <b>{quick.customer || '散客'}</b>
-        </div>
-        {!compact ? (
-          <button type="button" className="quick-window-btn" onClick={onOpenWindow}>
-            独立窗口 <ExternalLink size={13} />
-          </button>
-        ) : null}
-      </div>
-
+      {!compact && <div className="quick-head">
+        <h2><Zap size={17} fill="currentColor" />快捷打印</h2>
+        <button type="button" className="quick-window-btn" disabled={labelBusy} onClick={onOpenWindow}>
+          独立窗口 <ExternalLink size={13} />
+        </button>
+      </div>}
       <div className="quick-amount">
         <div className="quick-amount-head">
-          <span>累计金额</span>
-          <button type="button" className="quick-clear" onClick={onClear} disabled={!quick.amount}>
+          <button type="button" className="quick-customer" onClick={onCustomer} disabled={!!(quick.amount || quick.count)}
+            title={quick.amount || quick.count ? '请先打印取件标签或清除累计，再切换客户' : '选择客户'}>
+            <UserRound size={14} /><b>{quick.customer || '散客'}</b><ChevronDown size={13} />
+          </button>
+          <button type="button" className="quick-clear" onClick={onClear} disabled={labelBusy || (!quick.amount && !quick.count)} title="清除累计并切回散客">
             <Trash2 size={12} /> 清除
           </button>
         </div>
-        <div className="amount-line">
+        <div className="amount-line" aria-label="累计金额">
           <span className="currency">¥</span>
-          <strong>{(Number(quick.amount) || 0).toFixed(2)}</strong>
+          <strong>{(Number(quick.amount) || 0).toFixed(2)}</strong><span className="amount-caption">累计金额</span>
         </div>
       </div>
 
-      <button type="button" className="quick-label-btn" onClick={onPrintLabel}>
+      <button type="button" className="quick-label-btn" disabled={labelBusy} onClick={async () => {
+        if (labelBusy) return;
+        setLabelBusy(true);
+        try { await onPrintLabel(); } finally { setLabelBusy(false); }
+      }}>
         <Tags size={18} strokeWidth={1.8} />
-        打印标签
+        {labelBusy ? '正在打印…' : '打印取件标签'}
         {quick.count ? <span className="quick-label-count">{quick.count}</span> : null}
       </button>
 
@@ -79,6 +81,8 @@ export function QuickPanel({
               e.preventDefault();
               e.stopPropagation();
               setDragSlot(-1);
+              // 标签成功后要清空当前累计，期间不能接收下一单。
+              if (labelBusy) return;
               if (e.dataTransfer.types.includes('application/x-moprint-stack')) {
                 const stackId = e.dataTransfer.getData('application/x-moprint-stack');
                 if (stackId) onDropStack?.(stackId, item, index);
@@ -91,8 +95,8 @@ export function QuickPanel({
             onContextMenu={(e) => { e.preventDefault(); onOpenSettings?.(item, index); }}
             title={`${item.name}，拖入文件立即打印；右键修改配置`}
           >
+            <span className="paper-symbol" aria-hidden="true">{item.paper || 'A4'}</span>
             <div className="quick-slot-top">
-              <span className="quick-slot-index">{index + 1}</span>
               <strong>{item.name}</strong>
               <button type="button" className="slot-grip" aria-label="拖动排序" title="拖动排序">
                 <GripVertical size={14} />
@@ -106,15 +110,11 @@ export function QuickPanel({
               <span className="slot-spec">{item.paper} · {item.duplex === 'simplex' ? '单面' : item.duplex === 'shortEdge' ? '双面短边翻' : '双面长边翻'}</span>
               <span className="slot-price">{money(item.price)}<em>/{item.unit || '面'}</em></span>
             </div>
-            <div className="quick-slot-drop">
-              <PackagePlus size={15} />
-              <span>拖入文件即可打印</span>
-            </div>
           </div>
         ))}
       </div>
 
-      <p className="quick-hint">拖入文件到对应档位，按上方份数打印；右键修改配置。</p>
+      <p className="quick-hint">拖入文件立即打印 · 右键修改档位</p>
     </aside>
   );
 }

@@ -18,7 +18,12 @@ export function money(value) {
 }
 
 export function shortId(id) {
-  return String(id || '').replace(/^s_/, '').slice(0, 8).toUpperCase();
+  return String(id || '').replace(/^(?:s|quick)_/, '').slice(0, 8).toUpperCase();
+}
+
+// 短号只用于柜台查单。关联流水、撤销及清理文件时始终使用完整 id。
+export function orderNumber(stack) {
+  return stack.receiveOrder?.no || shortId(stack.id);
 }
 
 export function formatDate(ts, withTime = true) {
@@ -73,17 +78,20 @@ export function isPrinted(file) {
 }
 
 export function stackPrintState(stack) {
-  const files = stack.files || [];
-  if (!files.length) return 'empty';
+  const files = (stack.files || []).filter((f) => f.role !== 'cover');
+  // 自动清理会移除文件，已落账的打印回执仍然有效。
+  const recorded = !!stack.printedAt && stack.frozenAmount != null;
+  if (!files.length) return recorded ? 'printed' : 'empty';
   const printed = files.filter(isPrinted).length;
-  if (printed === 0) return 'unprinted';
+  if (printed === 0) return recorded ? 'partial' : 'unprinted';
   if (printed >= files.length) return 'printed';
   return 'partial';
 }
 
 export function stackPayState(stack) {
+  if (stack.frozenAmount === 0) return 'none';
   if (stack.payment === 'paid' || stack.payment === 'collected') return 'paid';
-  if (stackPrintState(stack) === 'unprinted') return 'none';
+  if (['empty', 'unprinted'].includes(stackPrintState(stack))) return 'none';
   return 'unpaid';
 }
 
@@ -98,6 +106,8 @@ export function unitLabel(item) {
 
 export function billingCount(pages, item) {
   const n = Math.max(0, Number(pages) || 0);
+  // “份”按独立输出任务计一次，调用方再乘份数。同步修改 electron/mobileOrder.js。
+  if (unitLabel(item) === '份') return n > 0 ? 1 : 0;
   return unitLabel(item) === '张' ? sheetsFor(n, item?.duplex) : n;
 }
 
@@ -108,6 +118,7 @@ export function amountForPages(pages, item) {
 
 export function stackAmount(stack, item) {
   if (typeof stack.frozenAmount === 'number') return stack.frozenAmount;
+  if (typeof stack.quoteAmount === 'number') return stack.quoteAmount;
   return amountForPages(stackPages(stack), item);
 }
 
@@ -119,6 +130,8 @@ export function matchesSearch(stack, query) {
   if (!query) return true;
   const q = query.trim().toLowerCase();
   if (!q) return true;
+  if (String(stack.receiveOrder?.no || '').toLowerCase().includes(q)) return true;
+  if (String(stack.id || '').toLowerCase().includes(q) || shortId(stack.id).toLowerCase().includes(q) || String(stack.phone || '').includes(q)) return true;
   if (String(stack.title || '').toLowerCase().includes(q)) return true;
   if (String(stack.customer || '').toLowerCase().includes(q)) return true;
   return (stack.files || []).some((f) => String(f.name || '').toLowerCase().includes(q));
@@ -138,17 +151,18 @@ export function statusLabel(value) {
 export function parsePageRange(range, total) {
   if (!range || !String(range).trim()) return Array.from({ length: total }, (_, i) => i + 1);
   const pages = new Set();
-  for (const part of String(range).split(',')) {
+  for (const part of String(range).split(/[,，、]/)) {
     const token = part.trim();
     const m = token.match(/^(\d+)\s*[-~]\s*(\d+)$/);
     if (m) {
-      const a = Math.max(1, Number(m[1]));
-      const b = Math.min(total, Number(m[2]));
-      for (let i = Math.min(a, b); i <= Math.max(a, b); i += 1) pages.add(i);
+      const a = Number(m[1]);
+      const b = Number(m[2]);
+      const end = Math.min(total, Math.max(a, b));
+      for (let i = Math.max(1, Math.min(a, b)); i <= end; i += 1) pages.add(i);
     } else if (/^\d+$/.test(token)) {
       const n = Number(token);
       if (n >= 1 && n <= total) pages.add(n);
-    }
+    } else if (token) throw new Error('页码格式无效，请使用 1,3-5 这样的格式。');
   }
   return [...pages].sort((a, b) => a - b);
 }

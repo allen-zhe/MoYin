@@ -2,150 +2,79 @@
 
 本文说明墨印的内部结构、打印管线、拼版与数据流，供二次开发和后续维护使用。
 
-## 1. 总体架构
+## 1. 维护入口
 
-```
-┌─────────────────────────────────────────────────────────────┐
-│ Electron 主进程 (Node.js)                                    │
-│  main.js         窗口、托盘、IPC、打印机首选项、ERP 桥         │
-│  store.js        JSON 持久化（临时文件 + rename 原子写）        │
-│  printer.js      打印机枚举 / 隐藏窗口 / webContents.print     │
-│  receiver.js     局域网 HTTP + multipart 上传 + 手机页面        │
-│  chokidar        目录监听，文件稳定后推送                       │
-└───────────────┬─────────────────────────────────────────────┘
-                │ contextBridge（contextIsolation，无 nodeIntegration）
-┌───────────────▼─────────────────────────────────────────────┐
-│ 渲染进程 (React + Vite)                                      │
-│  MainApp          堆叠、价格、收款、任务、ERP 触发              │
-│  QuickApp         独立快捷打印窗口                             │
-│  lib/pdf.js       PDF.js 读取、页数、缩略图、页面位图           │
-│  lib/print.js     页面位图 -> 打印 HTML -> 主进程打印           │
-│  lib/imposition.js 长图分割、A4→A3、小册子、N-up、重复拼版      │
-│  lib/label.js     标签 HTML / 二维码 / 九宫格定位              │
-│  lib/erp.js       ERP 适配器接口                               │
-└─────────────────────────────────────────────────────────────┘
-```
+从用户操作定位到业务规则，再选对应的回归测试。下表中的脚本位于 `tools/`。
 
-设计原则：
+| 维护任务 | 实现入口 | 回归测试 |
+| --- | --- | --- |
+| 手机接收与订单恢复 | `electron/receiver.js`、`inbox.js`、`src/lib/receive.js` | `test-mobile-order.mjs` |
+| 二维码、换网与证书 | `electron/receiveNetwork.js`、`receiveTls.js`、`src/components/ReceiveDialog.jsx` | `test-receive-network.mjs`、`test-receive-tls.mjs` |
+| 预览、选页、提交和计费 | `src/lib/pdf.js`、`print.js`、`printRun.js` | `test-print-run.mjs` |
+| 多份排序和实际尺寸 | `electron/printOrder.js`、`printer.js`、`pdfExport.js`、`build/PrintJob.cs` | `test-print-order.mjs`、`test-print-scaling.ps1` |
+| 回执、收款与清理 | `src/lib/printRecord.js`、`electron/receiveCleanup.js`、`store.js` | `test-print-record.mjs` |
+| 桌面配色 | `src/lib/appearance.js`、`src/components/Appearance.jsx`、`src/workspace.css` | `test-appearance.mjs`、`test-workspace-ui.cjs` |
+| 堆叠编号与客户选择 | `src/lib/workbench.js`、`electron/stackFolder.js`、`src/components/CustomerDialog.jsx` | `test-workbench.mjs` |
+| 端到端界面交互 | `electron/mobile/`、`src/MainApp.jsx`、`src/components/` | `test-mobile-ui.cjs` |
 
-1. **渲染进程不直接接触 Node / 文件系统**，文件读取、打印、对话框、网络服务全部走白名单 IPC。
-2. **业务状态在渲染进程，持久化在主进程**，状态变化后防抖写入 `state.json`。
-3. **打印内容先生成独立 HTML**，再由主进程隐藏窗口提交给系统打印驱动。
-4. **手机端只负责上传**，服务端只监听局域网。
+主窗口 `MainApp` 维护业务状态，独立快捷窗口 `QuickApp` 通过 IPC 汇报打印结果。渲染进程通过 `electron/preload.js` 暴露的接口调用 `electron/main.js`。文件读写、证书、网络监听和驱动程序由主进程负责。
+
+桌面主题保存在本机设置。预设对应色值，选择自定义时 `appearance` 为 `custom`，原色另外存于 `customAccent`。界面通过 `themeStyle` 计算按钮与背景，独立窗口从同一份快捷打印快照取得主色。不要把应用配色传到标签 HTML、打印文档或文件预览中。未设置配色的历史数据默认显示海湾蓝。
 
 ## 2. 文件进入与归堆
 
-来源：
+手工拖入文件时，预加载脚本通过 `webUtils.getPathForFile` 获取路径，主进程读取元数据。添加到已有堆叠时检查重复路径。监听目录的文件稳定后，只续接十分钟内尚未打印、尚未分配客户的自动整理堆叠。
 
-- 手动新建堆叠：创建真实文件夹。
-- 拖拽：`webUtils.getPathForFile` 取得 Windows 路径，主进程 `stat` 返回元数据。
-- 目录监听：chokidar `awaitWriteFinish`，写完稳定 1.2s 后推送。
-- 手机上传：落盘到 `%APPDATA%\moprint\received\日期\`。
+工作台序号由当前未归档堆叠的名称推导，旧版的 `counters.stackSeq` 不再参与计算。归档和删除释放序号，恢复时在状态更新函数内检查冲突。文件夹通过独占创建隔离。标签、统计和归档显示 `orderNumber`，流水和打印回执使用完整的 `stack.id`。
 
-规则：
+本机名单 `customers` 保存姓名和门店会员标志。订单保留姓名与标志的快照，移除名单条目不更改既有订单。主窗口负责持久化，独立快捷窗口发送单次增删和选择，通过 `quick:ready` 取最新快照，避免覆盖刚切换的客户。
 
-- 手动堆放：用户指定堆叠。
-- 自动来源：同来源 10 分钟内合并到最近堆叠，超时新建。
-- 全局路径去重：同一路径不重复进入多个堆叠。
-- 堆叠保存 `source`、`folder`、`files[]`、`printedAt`、`frozenAmount`、`payment`、`coverage`。
+手机每次提交独立成单。恢复时按文件 ID 去重，不能按时间或顾客昵称合并。用户还可以向手机堆叠追加电脑文件，订单的 `source` 和每个文件的 `source` 必须分别保留。
 
-## 3. PDF 与图片预览
+## 3. 页面与坐标
 
-- PDF 用 `pdfjs-dist` 解析；首页渲染为 300px 宽 JPEG 缩略图，页数写回状态。
-- 图片通过 `file://` 直接给 `<img>`，不把大图转成 base64 常驻内存。
-- 打印时 PDF 以 150 DPI 逐页渲染；图片等比缩放；TXT 用 Canvas 按 A4 行宽分页。
-- `跳过空白页` 对 Canvas 采样，非白像素比例低于 1.2% 视为空白。
-- `覆盖率` 使用同一套采样，得到页面非白像素比例，并按面积加权汇总到任务/堆叠。
+- `pdf.js` 使用 PDF.js 读取 PDF，首页缩略图为 JPEG，打印页面为 PNG。自动分辨率使用文档 300 DPI、图片 600 DPI。Office 文件先经 `electron/office.js` 转成 PDF。
+- `format.js` 的 `parsePageRange` 对每个文件单独展开页码，先限制上下界再循环。页码从 1 开始，图片只有第 1 页。估价使用已知页数，最终以渲染后提交的页数计费。
+- `analyzeCanvas` 将长边缩至最多 512 像素。任一 RGB 通道小于 245 的像素计为非白，非白占比小于 0.1% 时判空。浅色水印和极少文字可能受采样影响。拼版另用 150 DPI 成品画布。
+- `widthsPt` 保存原始物理宽度，单位为点，每英寸 72 点。PDF 使用原始页宽，文本使用 A4 宽度，图片按每英寸 96 像素换算。C# 绘图换算到百分之一英寸。不要用渲染后的位图宽度推断原始尺寸。
 
-## 4. 价格与打印管线
+## 4. 提交与打印回执
 
-价格项目：
+1. `StackDetail` 处理勾选、规格、份数和顺序。手机订单从快捷入口进入时先打开复核页。默认纯图片合并，含文档时按文件拆分任务。
+2. `runBatches` 预渲染下一批，串行提交当前批。`preparePrint` 返回的 `files` 只含有可打印页面的文件。页码超界或跳过空白可能让整批变为空。
+3. `executePrint` 把位图交给 `print:images`。主进程写临时图片和任务配置，由 `PrintJob.exe` 交给 Windows。标签使用 `print:html`，缺少打印助手时也会回退到 Chromium。内置 PDF 检查机走 `pdf:export`，导出仅记任务，不记收款、不清理原件。
+4. `buildPrintOrder` 先展开份数，驱动份数固定为 1。页索引从 0 开始，-1 表示双面补白。关闭逐份时单面逐页复制，双面成对复制正反面。修改这里也要核对 C# 的 `BuildFallbackOrder` 和检查 PDF 的方向与页序。
+5. `runBatches` 的 `sent` 和 `pages` 仅记录已确认的批次。中途取消、失败或跳过部分文件时，已有回执保留为部分完成。若驱动超时，先核对系统队列再补打。队列确认无法证明纸张已经输出。
+6. `recordPrint` 生成新的堆叠和可选收款流水，`recordStackJob` 将两者一起写回。普通打印和拼版共用此规则。快捷打印累计到 `quick`，标签成功后才清空。模拟打印会走本地订单和收款流程，测试请使用隔离数据。
 
-```
-name, price, unit, color, paper, duplex, orientation, scale, printer
-```
-
-12 个快捷档位保存项目 id 的顺序，映射到当前方案。
-
-- 单面：面数 = 页数；双面：面数 = `ceil(页数 / 2)`。
-- 金额：`面数 × 单价 × 份数`；打印成功写入 `frozenAmount`，后续改价不影响历史。
-- `payment`：`none / unpaid / paid`。
-
-打印：
-
-```
-选择文件 + 档位 + 份数/页码
-  -> preparePrint()
-       渲染每页为 JPEG，拼装 @page HTML
-  -> executePrint()
-       主进程 print:html
-       隐藏 BrowserWindow.loadFile(临时 HTML)
-       webContents.print({
-         silent, deviceName, color, copies,
-         duplexMode, pageSize, landscape, margins: none
-       })
-  -> 成功：printed += copies，frozenAmount 累加，printedAt
-  -> 失败：任务 failed，不改变订单
-```
-
-为什么位图化：统一控制页码、空白页、缩放、拼版，保证所见即所得。打印份数、颜色、单双面、纸张仍交给 Windows 打印驱动。
-
-**打印机首选项**走独立通道：
-
-```
-preload -> ipc 'printer:preferences'
-  -> resources/print-prefs.exe "<printer>"
-       OpenPrinter
-       DocumentProperties(DM_OUT_BUFFER, DM_IN_BUFFER, DM_PROMPT)
-       ClosePrinter
-```
-
-`PrintPrefs.exe` 是随应用打包的 C# 辅助程序，源码在 `build/PrintPrefs.cs`。它通过 Windows Spooler 的 `DocumentProperties` 直接打开驱动 DEVMODE 属性页，修改的是驱动级纸张、颜色、单双面默认值。若辅助程序不可用，会回退到 `printui.dll`。
-
-实际文档打印由随应用打包的 C# `PrintJob.exe` 完成：`PrintDocument` 设置 `DefaultPageSettings.PaperSize`、`Landscape`、`Color` 与 `PrinterSettings.Duplex`，再逐页绘制 PNG。这样 A3/A4 等纸张是驱动级设置，不会出现“选了 A3 却被驱动默认 A4 切分”的问题。Electron 的 `webContents.print` 只作为标签打印或辅助程序缺失时的回退。
-
-**打印机能力与自动分配**：`PrintCaps.exe` 通过 `DeviceCapabilities` 和 `PrinterSettings` 读取颜色、双面、纸张列表和最大纸张。首次启动时 `assignPrintersToItems()` 给未指定打印机的项目自动匹配：黑白优先黑白机，无黑白机回退彩色机；A3 优先支持 A3 的机器；双面能力其次。用户之后可以手动改。
-
-**收款**：右键已打印堆叠或已打印文件可“标记已付款”，写入 `payments` 并把订单改为已付款；未打印或已付款的订单不显示该操作。
+打印机能力由 `PrintCaps.exe` 读取。`PrintPrefs.exe` 在驱动属性页读取并保存 DEVMODE。变更打印机、纸张、色彩或双面时要作废旧 DEVMODE。拼版按成品纸张和翻转方式校验，避免使用不兼容的原档位参数。
 
 ## 5. 长图分割与拼版
 
-`lib/imposition.js`：
-
-- **长图分割**：把图片按成品宽度缩放，垂直切成 A4/A3 页，可设置重叠毫米数。
-- **A4 拼到 A3**：A3 横向，两页 A4 并排，奇数补空白。
-- **小册子**：按骑马钉顺序重排（4/8/12…页），A4 横向双页，建议双面长边翻转。
-- **多页合一**：2/4/6/9 页网格，输出 A4 或 A3。
-- **重复拼版**：同一页按行/列重复，适合标签、照片、小卡片。
-
-所有模式都输出成品页 PNG，再由 `sheetsToHtml()` 生成打印 HTML，复用打印管线。覆盖率按成品页面积加权。
+`src/lib/imposition.js` 负责长图分割、A4 拼到 A3、小册子、多页合一和重复拼版。A4 竖页左右排在横向 A3 上，横页上下排在纵向 A3 上。小册子按四页的倍数补齐，再排骑马钉顺序。重复拼版只记选中页所属文件，长图分割只记实际使用的图片。
 
 ## 6. 标签
 
-- 内容：店名、订单短号、客户、页数、时间、文件名摘要、金额、收款状态、二维码、打印机序号。
-- 二维码是文本摘要，不依赖云端。
-- 纸张：A4/A5/A3/自定义；九宫格位置；整体缩放。
-- 标签与文档可分别选择打印机；驱动首选项同样通过 C# `PrintPrefs.exe` 的 `DocumentProperties` 打开。
+`labelDataForStack` 生成客户、订单号、页数、金额和付款状态等字段，`makeQr` 编码本地文本摘要。自动标签使用提交后的订单快照，避免沿用提交前的付款状态。可独立指定标签打印机、纸张、缩放和九宫格位置。
 
-## 7. 收款、统计与覆盖率
+## 7. 计价与收款
 
-- 打印完成后 `payment = unpaid`。
-- 人工「确认收款」生成 `payments` 记录，订单变 `paid`。
-- 补收/退款是独立流水；退款会把订单改回待收款。
-- 统计按打印完成时间过滤，金额来自冻结金额；付款流水按登记时间过滤。
-- 覆盖率按页面非白像素比例计算，显示在任务、堆叠详情和拼版预览中。
+- 面数按正文输出页计算，包含份数，不含补白。用纸按各批次分别计算，双面每批向上取整后乘份数。例如 1 页和 3 页两个独立任务各印两份，合计 8 面、6 张。合并为一个任务则为 8 面、4 张。
+- 按份计费时一个独立非空任务算一份，再乘份数。手机按文件逐项估算并另列装订费，柜台按实际选择和合并方式累计计价数量后套用阶梯与折扣。二者在合并或折扣条件变化时可能不同。修改单价算法要对照 `electron/mobileOrder.js` 和 `src/lib/pricing.js`。
+- `frozenAmount` 是累计打印费，`settledAmount` 是已结金额。`outstanding` 按分计算剩余应收。没有新字段的历史已付订单以原冻结金额作为已结金额。仅手动关联并有 `memberLinked` 标志的堆叠适用会员自动收款。补收单独记流水，关联退款扣减已结金额。
+- `output.pages` 和 `output.sheets` 在每次成功提交后累计，不能从清理后的文件列表或最近 120 条任务重算。旧记录仅估算面数，未知张数不加入合计。打印统计按订单最后打印日期汇总，期间净收款按流水登记时间计算。
 
 ## 8. 手机传输
 
-- 默认端口 18666，占用时自动顺延。
-- 随机 token，二维码 URL 为 `http://局域网IP:端口/r/<token>`。
-- 手机页面内联 HTML/CSS/JS，支持选择、拍照、拖拽、上传进度。
-- 服务端 busboy：12 个文件、单文件 200MB、扩展名白名单、文件名清洗。
-- 上传成功后写 `received-files.json`，再发 IPC 事件；渲染进程归堆。
+`ReceiveServer` 监听本机 IPv4 网卡，默认端口 18666，被占用时顺延。启动和切换串行执行。刷新相同配置会复用连接码，切换协议或证书内容后重启监听并换码。
+
+`receiveTls.js` 在主进程读取证书和私钥。设置只保存路径及域名。HTTPS 自检直连所选网卡，以域名校验证书。DNS 查询只用于判断地址是否匹配。即使同一域名和端口仍在使用，网卡地址变化后也要丢弃旧的自检结果。启用 HTTPS 后，启动失败不能自动改为 HTTP。
+
+手机页面位于 `electron/mobile/`。每单最多 12 个正文和一个可选封面，单文件最多 200 MB。服务端通过 `x-order-id` 缓存近期提交回执。成功后先写 `received-files.json`，再发 IPC。只有 `state.json` 原子替换后才确认已入库的文件。
 
 ## 9. ERP 适配层
 
-`src/lib/erp.js` 定义稳定接口：
+`src/lib/erp.js` 定义以下接口。
 
 ```js
 pushOrder(order)
@@ -154,14 +83,15 @@ fetchCustomer(query)
 testConnection()
 ```
 
-主进程提供 `erp:request`，用 `net.fetch` 发请求，避免渲染进程 CORS 限制。设置中启用并填写接口地址/令牌后，打印完成会推送订单；开启“自动同步收款”后收款/退款也会推送。未启用时完全不联网。
+主进程通过 `erp:request` 和 `net.fetch` 发送请求。设置中启用并填写接口地址后，普通堆叠打印会推送已提交文件。开启自动同步收款后，人工登记的流水也会推送。未启用时不会请求 ERP。
 
-## 10. 持久化与恢复
+## 10. 持久化与清理
 
-- `state.json` 保存设置、价格方案、堆叠、任务、流水、快速订单。
-- 写入使用 `state.json.<pid>.tmp` + `rename`。
-- 退出时 `flush` 未落盘写入。
-- 单实例锁保证托盘/接收服务只有一个实例。
+普通保存由前端和主进程分别防抖。自动清理必须携带本次任务 ID，主进程先强制写盘。写盘失败时不移动文件。清理请求不写入持久化状态，重启后不会重放。
+
+`receiveCleanup.js` 核对任务结果、来源、最后打印任务 ID、文件大小和接收时修改时间。局部页码、部分完成、模拟、检查 PDF、封面、本地原件和缺少时间信息的旧上传件均保留。只有系统确认移入回收站后，前端才移除相应文件记录。
+
+撤销使用整个堆叠列表的快照。新手机订单到达和堆叠打印入账后，清空旧快照，防止撤销覆盖新订单及打印回执。退出时主进程刷新待写状态。
 
 ## 11. 安装与环境
 
@@ -170,11 +100,19 @@ testConnection()
 - `build/installer.nsh` 创建 `%APPDATA%\moprint`，在 `Sysnative` / `System32` 中探测 `spoolsv.exe`，静默尝试启动 Print Spooler；探测失败也不会弹出阻断式警告。
 - Electron 自带 Chromium/Node，无需额外安装 WebView2；`PrintPrefs.exe` 使用 Windows 自带的 .NET Framework 4.x，只需系统打印后台服务正常。
 
-## 12. 可扩展方向
+## 12. 回归检查
 
-1. LibreOffice headless / Office COM 转 PDF，支持 Word/Excel/PPT。
-2. Windows 打印队列 WMI 监控，精确判断纸面完成/卡纸。
-3. SQLite + 迁移脚本替代 JSON。
-4. PWA 手机页、断点续传、多文件并发。
-5. 更完整的 ERP 字段映射与会员余额。
-6. 代码签名与自动更新。
+在 Windows 项目根目录执行。先安装项目依赖，HTTPS 测试还需要可从命令行调用的 OpenSSL。
+
+```powershell
+npm run build
+node tools/build-prefs.js
+Get-ChildItem tools/test-*.mjs | ForEach-Object {
+  node $_.FullName
+  if ($LASTEXITCODE -ne 0) { throw $_.Name }
+}
+powershell -NoProfile -ExecutionPolicy Bypass -File tools/test-print-scaling.ps1
+.\node_modules\.bin\electron.cmd tools/test-mobile-ui.cjs
+```
+
+界面测试使用隐藏窗口、临时数据和模拟 IPC。尺寸测试调用 C# 计算函数。涉及真实驱动的改动还需用实体打印机核对出纸方向、边距和翻转。

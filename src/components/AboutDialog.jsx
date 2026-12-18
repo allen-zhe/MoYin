@@ -12,7 +12,7 @@ export function AboutDialog({ open, onClose, version }) {
         <span className="version-pill">Version {version || APP_VERSION}</span>
       </div>
       <div className="about-body">
-        <p>{APP_NAME} 是完全免费的开源软件，遵循 <b>{LICENSE_NAME}</b> 协议发布，是 {UPSTREAM_NOTE}。</p>
+        <p>{APP_NAME} 是面向所有人永久免费开放的开源软件，遵循 <b>{LICENSE_NAME}</b> 协议发布，是 {UPSTREAM_NOTE}。</p>
         <p>本地文件打印、快捷档位、长图分割、拼版、取件标签、局域网手机传输与收款统计。文件与订单数据只保存在本机。</p>
         <div className="about-meta">
           <span>项目主页</span><b>{GITHUB_URL.replace('https://', '')}</b>

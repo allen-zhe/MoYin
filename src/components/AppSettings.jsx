@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import { FolderOpen, Keyboard, Monitor, Smartphone, Info, ExternalLink, Github, PlugZap, Plus, Trash2 } from 'lucide-react';
+import { Appearance } from './Appearance.jsx';
 import { Modal, Toggle, Button, Select } from './ui.jsx';
 import { APP_NAME, APP_NAME_EN, APP_VERSION, GITHUB_ISSUES_URL, GITHUB_URL, LICENSE_NAME, UPSTREAM_NOTE } from '../lib/constants.js';
 
@@ -15,6 +16,64 @@ function Row({ label, hint, children }) {
   );
 }
 
+function ReceiveTlsSettings({ config, onApply, receive }) {
+  const [draft, setDraft] = useState(config);
+  const [message, setMessage] = useState('');
+  const [busy, setBusy] = useState(false);
+  const change = (patch) => {
+    setDraft((prev) => ({ ...prev, ...patch }));
+    setMessage('');
+  };
+  const pick = async (kind) => {
+    try {
+      const file = await window.cloudPrint.pickReceivePem(kind);
+      if (file) change({ [kind + 'Path']: file });
+    } catch { setMessage('无法选择文件，请重试。'); }
+  };
+  const apply = async () => {
+    setBusy(true);
+    try {
+      const next = { ...draft, hostname: draft.hostname.trim().toLowerCase() };
+      const result = await window.cloudPrint.validateReceiveTls(next);
+      if (result.error) {
+        setMessage(result.error + ' 未应用更改。');
+        return;
+      }
+      setDraft(next);
+      onApply({ receiveTls: next });
+      setMessage(result.expires ? '已保存，证书有效期至 ' + new Date(result.expires).toLocaleDateString() + '。请打开二维码检查解析和信任链。' : '已切换为 HTTP 明文传输。');
+    } catch { setMessage('配置校验失败，请重试。'); }
+    finally { setBusy(false); }
+  };
+  return (
+    <section className="receive-tls">
+      <Row label="HTTPS 加密传输" hint={config.enabled ? '已配置 ' + config.hostname : '当前配置为 HTTP，仅建议在可信网络使用'}>
+        <Toggle label="HTTPS 加密传输" disabled={busy} checked={draft.enabled} onChange={(enabled) => change({ enabled })} />
+      </Row>
+      {draft.enabled && <>
+        <Row label="下单域名" hint="将 A 记录指向电脑的局域网 IPv4">
+          <input className="control input" aria-label="下单域名" placeholder="print.example.com" value={draft.hostname}
+            disabled={busy} onChange={(event) => change({ hostname: event.target.value })} />
+        </Row>
+        {['cert', 'key'].map((kind) => (
+          <Row key={kind} label={kind === 'cert' ? '完整证书链' : '私钥'} hint={draft[kind + 'Path'] ||
+            (kind === 'cert' ? '包含站点及中间证书的 PEM' : '未加口令的 PEM，仅在本机读取')}>
+            <Button size="sm" icon={FolderOpen} disabled={busy} onClick={() => pick(kind)}>{kind === 'cert' ? '选择证书' : '选择私钥'}</Button>
+          </Row>
+        ))}
+      </>}
+      {(draft.enabled || config.enabled) && <div className="receive-mini">
+        <div>
+          <b>{draft.enabled ? '证书更新后可重新应用' : '关闭后，手机号和文件将以明文传输'}</b>
+          <span>应用时可能重启接收服务，请在空闲时操作。</span>
+        </div>
+        <Button variant="primary" size="sm" disabled={busy} onClick={apply}>{draft.enabled ? '校验并应用' : '切换为 HTTP'}</Button>
+      </div>}
+      <div role="status">{receive?.startError || message}</div>
+    </section>
+  );
+}
+
 export function AppSettings({ open, settings, receive, initialAnchor, priceUnlocked, security, onOpenPrintSettings, onOpenSecurity, onRequireUnlock, onClose, onChange, onPickDir, onPickReceiveDir, onOpenReceive, onOpenLabel, notify }) {
   const [anchor, setAnchor] = useState(initialAnchor || 'price');
   useEffect(() => {
@@ -26,6 +85,7 @@ export function AppSettings({ open, settings, receive, initialAnchor, priceUnloc
     { id: 'price', label: '打印价格与项目' },
     { id: 'binding', label: '装订与封面' },
     { id: 'print', label: '打印与归档' },
+    { id: 'appearance', label: '外观与配色' },
     { id: 'shortcut', label: '快捷键与启动' },
     { id: 'receive', label: '手机传输' },
     { id: 'erp', label: 'ERP 接口（预留）' },
@@ -40,7 +100,8 @@ export function AppSettings({ open, settings, receive, initialAnchor, priceUnloc
             <button key={s.id} type="button" className={anchor === s.id ? 'active' : ''} onClick={() => setAnchor(s.id)}>{s.label}</button>
           ))}
         </nav>
-        <div className="settings-content">
+        <div className="settings-content" key={anchor}>
+          {anchor === 'appearance' && <Appearance settings={settings} onChange={onChange} />}
           {anchor === 'price' ? (
             <>
               <h4>打印价格与项目</h4>
@@ -79,7 +140,7 @@ export function AppSettings({ open, settings, receive, initialAnchor, priceUnloc
               <Row label="自动打标签" hint="打印完成后自动生成并打印取件标签"><Toggle checked={settings.autoLabel} onChange={(v) => update({ autoLabel: v })} label="自动打标签" /></Row>
               <Row label="会员自动收款" hint="已关联会员的订单打印后自动记为已收款"><Toggle checked={settings.autoPayment} onChange={(v) => update({ autoPayment: v })} label="会员自动收款" /></Row>
               <Row label="入队后退出堆叠" hint="提交打印后立即归档当前堆叠，不再追加文件"><Toggle checked={settings.removeAfterPrint} onChange={(v) => update({ removeAfterPrint: v })} label="入队后退出堆叠" /></Row>
-              <Row label="打印后删除接收件" hint="仅对“手机传输”来源的文件生效，打印成功后移入回收站"><Toggle checked={settings.deleteAfterScan} onChange={(v) => update({ deleteAfterScan: v })} label="打印后删除接收件" /></Row>
+              <Row label="打印后删除接收件" hint="完整提交后仅清理未修改的手机上传正文，保留手工追加的本地文件"><Toggle checked={settings.deleteAfterScan} onChange={(v) => update({ deleteAfterScan: v })} label="打印后删除接收件" /></Row>
               <Row label="分次打印提醒" hint="同一客户在设定时间内再次打印时给出合并提醒">
                 <div className="split-row">
                   <span>时间</span>
@@ -136,7 +197,7 @@ export function AppSettings({ open, settings, receive, initialAnchor, priceUnloc
           {anchor === 'receive' ? (
             <>
               <h4><Smartphone size={15} /> 手机传输</h4>
-              <Row label="启用手机传输" hint="在同一 Wi-Fi 下用手机扫码传文件">
+              <Row label="启用手机传输" hint="支持同一 Wi-Fi 或电脑连接手机热点">
                 <Toggle checked={settings.receiveEnabled} onChange={(v) => update({ receiveEnabled: v })} label="启用手机传输" />
               </Row>
               <Row label="服务端口" hint="如果端口被占用会自动顺延；修改后到二维码页点“刷新地址”">
@@ -147,11 +208,12 @@ export function AppSettings({ open, settings, receive, initialAnchor, priceUnloc
               </Row>
               <div className={`receive-mini ${receive?.running ? 'on' : ''}`}>
                 <div>
-                  <b>{receive?.running ? '传输服务运行中' : '传输服务未启动'}</b>
-                  <span>{receive?.url || '打开二维码页后自动启动'}</span>
+                  <b>{receive?.running ? (receive.hostname ? 'HTTPS 加密服务运行中' : 'HTTP 明文服务运行中') : '传输服务未启动'}</b>
+                  <span>{receive?.running ? `当前端口 ${receive.port}，打开二维码可检查连接` : '可在二维码窗口启动接收'}</span>
                 </div>
                 <Button variant="primary" size="sm" onClick={onOpenReceive}>打开二维码</Button>
               </div>
+              <ReceiveTlsSettings config={settings.receiveTls} receive={receive} onApply={onChange} />
               <Row label="模拟打印" hint="没有打印机时也能走完订单、标签与收款流程">
                 <Toggle checked={settings.simulatePrint} onChange={(v) => update({ simulatePrint: v })} label="模拟打印" />
               </Row>
@@ -290,7 +352,7 @@ export function AppSettings({ open, settings, receive, initialAnchor, priceUnloc
               <Row label="运行平台"><b>Windows · Electron</b></Row>
               <Row label="项目主页"><button type="button" className="link-inline" onClick={() => window.cloudPrint.openExternal(GITHUB_URL)}>{GITHUB_URL.replace('https://', '')} <ExternalLink size={12} /></button></Row>
               <Row label="问题反馈"><button type="button" className="link-inline" onClick={() => window.cloudPrint.openExternal(GITHUB_ISSUES_URL)}><Github size={13} /> 打开 GitHub Issue</button></Row>
-              <Row label="标签设置"><Button variant="ghost" size="sm" onClick={onOpenLabel}>打开标签设置</Button></Row>
+              <Row label="取件标签" hint="设置纸质取件凭条，扫码上传请使用手机传输"><Button variant="ghost" size="sm" onClick={onOpenLabel}>设置取件标签</Button></Row>
               <Row label="数据目录"><code>%APPDATA%\moprint</code></Row>
               <p className="about-note">本项目完全免费，不包含广告、会员付费或远程账号绑定。打印机能力由 Windows 系统打印驱动提供；安装版会检查打印后台服务并创建用户数据目录。</p>
             </div>

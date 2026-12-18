@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>连接柜台 · 墨印</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 12vh 18px; font: 16px/1.6 system-ui,sans-serif; background: #f8f7f4; color: #282420; }
+    main { max-width: 390px; margin: auto; background: white; padding: 25px; border-radius: 22px; }
+    b { color: #c04b11; }
+    h1 { margin: 18px 0 0; font-size: 24px; }
+    p { margin: 8px 0 22px; font-size: 15px; color: #716960; }
+    input,button { display: block; width: 100%; font: inherit; text-align: center; border-radius: 13px; }
+    input { margin: 8px 0 16px; border: 1px solid #d9d4cf; background: #faf9f7; padding: 12px; font-size: 21px; letter-spacing: 4px; text-transform: uppercase; }
+    button { border: none; color: white; background: #da500e; font-weight: 650; padding: 14px; }
+  </style>
+</head>
+<body>
+  <main>
+    <b>墨印　MoPrint</b>
+    <h1><!-- title --></h1>
+    <p>请重新扫描电脑上的二维码，或输入「手机传输」窗口显示的 8 位连接码。</p>
+    <form action="/r" method="get">
+      <label for="code">连接码</label>
+      <input id="code" name="code" autocapitalize="characters" autocomplete="off" spellcheck="false" maxlength="8" required pattern="[0-9a-fA-F]{8}">
+      <button>进入手机下单</button>
+    </form>
+  </main>
+</body>
+</html>

@@ -28,11 +28,25 @@ jobs:
         shell: pwsh
       - name: Run checks
         run: |
+          node tools/test-appearance.mjs
+          node tools/test-workbench.mjs
           node tools/test-specs.mjs
           node tools/test-print-order.mjs
           node tools/test-mobile-copies.mjs
           node tools/test-imposition.mjs
         shell: pwsh
+      - name: Check mobile order processing
+        run: node tools/test-mobile-order.mjs
+      - name: Check network changes and connection codes
+        run: node tools/test-receive-network.mjs
+      - name: Check HTTPS orders
+        run: node tools/test-receive-tls.mjs
+      - name: Check partial print runs and PDF output
+        run: node tools/test-print-run.mjs
+      - name: Check print receipts, billing and file cleanup
+        run: node tools/test-print-record.mjs
+      - name: Check Windows print scaling
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File tools/test-print-scaling.ps1
       - name: Verify packaged helper sources
         run: |
           if (!(Test-Path build/MoPrint.PrintPrefs.exe)) { throw "PrintPrefs helper missing" }

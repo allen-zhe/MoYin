@@ -2,6 +2,8 @@ import { useEffect, useMemo, useState } from 'react';
 import { Printer, History, X, Search, RefreshCw, ListChecks, CircleAlert, CheckCircle2, Clock3 } from 'lucide-react';
 import { formatDate, money } from '../lib/format.js';
 
+const statusText = { done: '已完成', failed: '失败', partial: '部分完成', canceled: '已取消' };
+
 export function PrintQueue({ open, tasks, onClose, onRefresh }) {
   const [tab, setTab] = useState('queue');
 
@@ -13,18 +15,19 @@ export function PrintQueue({ open, tasks, onClose, onRefresh }) {
   }, [open, onClose]);
   const [status, setStatus] = useState('all');
   const [query, setQuery] = useState('');
+  const [printer, setPrinter] = useState('');
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     return tasks.filter((t) => {
       if (tab === 'queue' && !['printing', 'queued', 'rendering'].includes(t.state)) return false;
       if (tab === 'history' && ['printing', 'queued', 'rendering'].includes(t.state)) return false;
-      if (status === 'done' && t.state !== 'done') return false;
-      if (status === 'failed' && t.state !== 'failed') return false;
+      if (tab === 'history' && status !== 'all' && t.state !== status) return false;
+      if (printer && t.printer !== printer) return false;
       if (q && !`${t.customer} ${(t.files || []).join(' ')}`.toLowerCase().includes(q)) return false;
       return true;
     });
-  }, [tasks, tab, status, query]);
+  }, [tasks, tab, status, query, printer]);
 
   return (
     <div className={`queue-drawer ${open ? 'open' : ''}`} aria-hidden={!open}>
@@ -41,17 +44,15 @@ export function PrintQueue({ open, tasks, onClose, onRefresh }) {
             <button type="button" className="queue-close-text" onClick={onClose}><X size={14} /> 关闭</button>
           </div>
         </div>
-        <div className="queue-filter-tabs">
-          <button type="button" className="active">本助手 ({tasks.filter((t) => ['printing', 'queued', 'rendering'].includes(t.state)).length})</button>
-          <button type="button">其他任务 · 只读</button>
-        </div>
-        <p className="queue-note">关闭此面板可继续处理文件。取消后立即结束本助手的任务，系统取消在后台处理。</p>
+        <p className="queue-note">仅显示墨印任务。提交成功后，请在系统打印队列中确认出纸情况。</p>
         <div className="queue-selects">
-          <select className="control select" value="all" onChange={() => {}}><option value="all">全部打印机</option></select>
-          <select className="control select" value={status} onChange={(e) => setStatus(e.target.value)}>
+          <select className="control select" aria-label="筛选打印机" value={printer} onChange={(e) => setPrinter(e.target.value)}>
+            <option value="">全部打印机</option>
+            {[...new Set(tasks.map((t) => t.printer).filter(Boolean))].map((name) => <option key={name}>{name}</option>)}
+          </select>
+          <select className="control select" aria-label="筛选任务状态" disabled={tab === 'queue'} value={tab === 'queue' ? 'all' : status} onChange={(e) => setStatus(e.target.value)}>
             <option value="all">全部状态</option>
-            <option value="done">已完成</option>
-            <option value="failed">失败</option>
+            {Object.entries(statusText).map(([key, text]) => <option key={key} value={key}>{text}</option>)}
           </select>
         </div>
         <div className="queue-search">
@@ -73,8 +74,9 @@ export function PrintQueue({ open, tasks, onClose, onRefresh }) {
                 <div className="queue-item-name">{(t.files || []).join('、') || t.title || '标签'}</div>
                 <div className="queue-item-meta">
                   <span>{t.pages || 0} 页 · {money(t.amount || 0)}{t.coverage ? ` · 覆盖 ${(t.coverage * 100).toFixed(1)}%` : ''}</span>
-                  <span>{t.state === 'done' ? '已完成' : t.state === 'failed' ? '失败' : '处理中'}</span>
+                  <span>{t.preview ? 'PDF 检查 · ' : t.simulated ? '模拟 · ' : ''}{statusText[t.state] || '处理中'}</span>
                 </div>
+                {t.state === 'partial' && <div>{t.preview ? '已导出' : '已提交'} {t.submitted?.join('、')}</div>}
                 {t.error ? <div className="queue-item-error">{t.error}</div> : null}
               </div>
             ))}

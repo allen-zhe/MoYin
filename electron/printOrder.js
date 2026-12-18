@@ -17,6 +17,15 @@ function buildPrintOrder(pageCount, copies, collate, duplex) {
       for (let page = 0; page < pages; page += 1) order.push(page);
       if (duplexOn && pages % 2 === 1 && copy < count - 1) order.push(-1);
     }
+  } else if (duplexOn) {
+    // Copies of one physical sheet must keep its front and back together.
+    for (let front = 0; front < pages; front += 2) {
+      for (let copy = 0; copy < count; copy += 1) {
+        order.push(front);
+        if (front + 1 < pages) order.push(front + 1);
+        else if (copy < count - 1) order.push(-1);
+      }
+    }
   } else {
     for (let page = 0; page < pages; page += 1) {
       for (let copy = 0; copy < count; copy += 1) order.push(page);

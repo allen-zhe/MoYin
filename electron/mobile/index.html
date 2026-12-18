@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f8f7f4">
+<title>墨印 · 手机下单</title>
+<style>/* styles */</style>
+</head>
+<body>
+<svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+  <symbol id="folder" viewBox="0 0 24 24"><path d="M3 8V5a1 1 0 0 1 1-1h6l2 3h8a1 1 0 0 1 1 1v2M2 10h20l-2 10H4z"/></symbol>
+  <symbol id="image" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="4"/><circle cx="9" cy="9" r="2"/><path d="m4 18 4-4 3 3 5-6 5 5"/></symbol>
+  <symbol id="cam" viewBox="0 0 24 24"><path d="M3 7h4l2-3h6l2 3h4a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1Z"/><circle cx="12" cy="13" r="4"/></symbol>
+  <symbol id="tune" viewBox="0 0 24 24"><path d="M3 7h3m6 0h9M3 17h9m6 0h3"/><circle cx="9" cy="7" r="3"/><circle cx="15" cy="17" r="3"/></symbol>
+  <symbol id="book" viewBox="0 0 24 24"><path d="M4 19V5a2 2 0 0 1 2-2h13v14H6a2 2 0 0 0 0 4h13V3M9 3v14"/></symbol>
+  <symbol id="arrow" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol>
+  <symbol id="plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="trash" viewBox="0 0 24 24"><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7"/></symbol>
+  <symbol id="check" viewBox="0 0 24 24"><path d="m5 12 5 5L20 7"/></symbol>
+  <symbol id="shield" viewBox="0 0 24 24"><path d="M12 2 3 6v5q0 7 9 11 9-4 9-11V6zM8 12l3 3 5-6"/></symbol>
+  <symbol id="user" viewBox="0 0 24 24"><circle cx="12" cy="7" r="4"/><path d="M4 21v-2a8 6 0 0 1 16 0v2"/></symbol>
+</svg>
+<header>
+  <div class="brand"><svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#f26923"/><path fill="white" d="M8 7h11l5 5v13H8z"/><path fill="#ffc597" d="M19 7v5h5z"/><path d="M12 15h8m-8 4h6" stroke="#ea5a13" stroke-width="2" stroke-linecap="round"/></svg>墨印 <span>MoPrint</span></div>
+  <span id="connection" role="status">已连接柜台</span>
+</header>
+<main>
+<fieldset id="editor">
+  <section id="setup">
+    <div id="drop" class="hero">
+      <div id="intro">
+        <!-- printer -->
+        <h1>打印文件</h1>
+        <p>PDF、Office、图片、TXT</p>
+        <button class="primary" id="pick"><svg><use href="#plus"/></svg>选择文件</button>
+      </div>
+      <div id="cart" hidden>
+        <h2>待打印文件 <small id="count"></small><button id="add" class="text"><svg><use href="#plus"/></svg>继续添加</button></h2>
+        <div id="list"></div>
+      </div>
+      <div class="alternates">
+        <button id="album"><svg><use href="#image"/></svg>从相册选择</button>
+        <button id="camera"><svg><use href="#cam"/></svg>拍照打印</button>
+      </div>
+      <input type="file" id="file" multiple hidden>
+      <input type="file" id="photos" accept="image/*" multiple hidden>
+      <input type="file" id="photo" accept="image/*" capture="environment" hidden>
+    </div>
+    <p class="limit" id="limit"></p>
+    <article>
+      <h2><svg><use href="#tune"/></svg>打印设置<small id="scope"></small></h2>
+      <div id="settings"></div>
+      <div class="row copies">
+        <label for="copies">打印份数</label>
+        <div class="stepper">
+          <button id="copiesMinus" aria-label="减少份数">−</button>
+          <input id="copies" inputmode="numeric" maxlength="2" value="1" aria-label="打印份数">
+          <button id="copiesPlus" aria-label="增加份数">+</button>
+        </div>
+      </div>
+      <div id="collateBox" hidden>
+        <div class="segments"><button id="collateOn">逐份打印</button><button id="collateOff">逐页打印</button></div>
+        <p id="collateHint"></p>
+      </div>
+    </article>
+    <article id="finishing">
+      <h2><svg><use href="#book"/></svg>装订与封面<small>可选</small></h2>
+      <select id="binding" aria-label="装订方式"></select>
+      <select id="bindingOption" aria-label="装订选项"></select>
+      <div id="cover" hidden>
+        <input type="file" id="coverFile" accept="image/*,.pdf" hidden>
+        <button id="coverPick" class="text">＋ 添加封面（图片或 PDF）</button>
+        <button id="removeCover" hidden>移除</button>
+      </div>
+    </article>
+    <p class="privacy"><svg><use href="#shield"/></svg>文件仅通过当前局域网传到柜台电脑</p>
+  </section>
+
+  <section id="review" hidden>
+    <button class="back" id="back"><svg><use href="#arrow"/></svg>返回修改</button>
+    <h1>确认订单</h1>
+    <article>
+      <h2><svg><use href="#user"/></svg>取件信息</h2>
+      <label for="nickname">昵称</label>
+      <div class="nick"><input id="nickname" maxlength="20" placeholder="取件时使用" autocomplete="nickname"><button id="randNick" class="text">随机生成</button></div>
+      <label for="phone">手机号</label>
+      <input id="phone" type="tel" inputmode="tel" autocomplete="tel" maxlength="22" placeholder="请输入 11 位手机号">
+      <label for="note">给店员留言 <small>选填</small></label>
+      <textarea id="note" placeholder="例如，装订在左上角" rows="2" maxlength="120"></textarea>
+    </article>
+    <article>
+      <h2><svg><use href="#folder"/></svg>订单明细<small id="quantity"></small></h2>
+      <div id="details"></div>
+    </article>
+    <p class="privacy">提交后请到柜台确认费用，店员确认后打印。</p>
+  </section>
+</fieldset>
+
+<section id="success" hidden>
+  <article class="ticket">
+    <svg class="tick"><use href="#check"/></svg>
+    <h1>柜台已收到订单</h1>
+    <p>请出示订单号，确认费用后由店员打印</p>
+    <strong id="orderNo"></strong>
+    <div id="receipt"></div>
+  </article>
+  <button id="again" class="primary">再下一单</button>
+</section>
+</main>
+<footer id="dock">
+  <div id="status" role="status" hidden></div>
+  <progress id="progress" max="100" hidden></progress>
+  <div class="bar">
+    <button id="quoteBtn"><span id="summary">未选择文件</span><b id="price">查看价格</b></button>
+    <button id="next" class="primary">下一步<svg><use href="#arrow"/></svg></button>
+    <button id="uploadBtn" class="primary" hidden>提交订单</button>
+  </div>
+</footer>
+<dialog id="sheet" aria-labelledby="sheetTitle">
+  <h2 id="sheetTitle"></h2>
+  <div id="sheetContent"></div>
+  <button id="closeSheet" class="primary">关闭</button>
+</dialog>
+<script>
+/* config */
+/* client */
+</script>
+</body>
+</html>

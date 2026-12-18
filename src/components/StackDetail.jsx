@@ -5,7 +5,8 @@ import {
 } from 'lucide-react';
 import { FileThumb } from './FileThumb.jsx';
 import { Modal, Toggle, Select, Button } from './ui.jsx';
-import { formatBytes, formatDate, money, stackAmount, stackPages, stackPrintState, amountForPages, billingCount } from '../lib/format.js';
+import { formatBytes, formatDate, money, stackAmount, parsePageRange, filePages } from '../lib/format.js';
+import { printCost } from '../lib/printRun.js';
 import { printerFor, capabilitySummary } from '../lib/printerCaps.js';
 import { shouldMergePrint } from '../lib/print.js';
 import {
@@ -15,10 +16,20 @@ import {
 
 export function StackDetail({
   stack, items, printers, settings, onClose, onPrint, onPrintLabel, onUpdateStack,
-  onUpdateItem, onReveal, onRemoveFile, onAddFiles, onArchive, onOpenQueue, onOpenPreferences, onOpenImposition, onDropPaths, onReorderItems, onReorderFiles, onMarkPaid, notify,
+  onUpdateItem, onReveal, onRemoveFile, onAddFiles, onArchive, onCustomer, onOpenQueue, onOpenPreferences, onOpenImposition, onDropPaths, onReorderItems, onReorderFiles, onMarkPaid, notify,
 }) {
+  const order = stack.receiveOrder;
+  const printable = (stack.files || []).filter((f) => f.role !== 'cover');
+  const groups = new Map();
+  for (const file of printable) {
+    const spec = requestedSpecOf(file);
+    if (!spec) continue;
+    const label = specText(spec);
+    if (!groups.has(label)) groups.set(label, []);
+    groups.get(label).push(file.id);
+  }
   const initialPhonePrint = commonRequestedPrint(stack.files || []);
-  const [selected, setSelected] = useState(() => new Set((stack.files || []).map((f) => f.id)));
+  const [selected, setSelected] = useState(() => new Set(printable.map((f) => f.id)));
   const [itemId, setItemId] = useState(() => {
     const match = findItemForSpec(items, commonRequestedSpec(stack.files || []));
     return match?.id || stack.itemId || items[0]?.id || '';
@@ -31,15 +42,20 @@ export function StackDetail({
   const [fileCtx, setFileCtx] = useState(null);
   const item = items.find((i) => i.id === itemId) || items[0];
   const selectedFiles = (stack.files || []).filter((f) => selected.has(f.id));
-  const totalPages = selectedFiles.reduce((sum, f) => sum + Math.max(1, Number(f.pages) || 1), 0);
-  const estimate = amountForPages(totalPages, item) * Math.max(1, copies);
-  const printState = stackPrintState(stack);
-  const allSelected = selectedFiles.length === (stack.files || []).length && stack.files?.length > 0;
+  const mixed = groups.size > 1 && !commonRequestedSpec(selectedFiles) && selectedFiles.length > 1;
+  const allSelected = printable.length > 0 && printable.every((f) => selected.has(f.id));
 
   // Merge policy follows the current selection: images merge by default, any
   // PDF/text file defaults to per-file jobs so documents never get concatenated.
   const [mergeOverride, setMergeOverride] = useState(null);
   const mergePrint = mergeOverride === null ? shouldMergePrint(selectedFiles) : mergeOverride;
+  let pageCounts = [];
+  let rangeError = '';
+  try {
+    pageCounts = selectedFiles.map((f) => pageRange.trim() ? parsePageRange(pageRange, filePages(f)).length : filePages(f));
+  } catch (err) { rangeError = err.message; }
+  const totalPages = pageCounts.reduce((sum, n) => sum + n, 0);
+  const estimate = printCost(mergePrint ? [totalPages] : pageCounts, item, copies);
   useEffect(() => { setMergeOverride(null); }, [selected]);
 
   const autoAdjustForSelection = (next) => {
@@ -62,7 +78,7 @@ export function StackDetail({
     if (next.size) autoAdjustForSelection(next);
   };
   const selectAll = () => {
-    const next = allSelected ? new Set() : new Set((stack.files || []).map((f) => f.id));
+    const next = allSelected ? new Set() : new Set(printable.map((f) => f.id));
     setSelected(next);
     if (!allSelected && next.size) autoAdjustForSelection(next);
   };
@@ -74,6 +90,7 @@ export function StackDetail({
     });
   };
   const handlePrint = () => {
+    if (rangeError) return notify?.(rangeError, 'error');
     if (!selectedFiles.length) return notify?.('请先选择要打印的文件', 'warn');
     const mismatches = [];
     for (const file of selectedFiles) {
@@ -99,12 +116,13 @@ export function StackDetail({
         <header className="detail-head">
           <div className="detail-title-wrap">
             <div>
-              <h2>{stack.title}</h2>
+              <h2>{stack.title} <button className="customer-link" onClick={onCustomer} title="选择客户">{stack.customer || '散客'} ▾</button></h2>
               <p>
                 {stack.files?.length || 0} 个文件 · {formatBytes((stack.files || []).reduce((s, f) => s + (f.size || 0), 0))}
                 <span className="dot-sep">·</span>
                 最近更新 {formatDate(stack.updatedAt || stack.createdAt)}
-                {stack.payment === 'paid' ? <span className="detail-paid">已收款</span> : null}
+                {stack.memberLinked && <span className="detail-paid">会员</span>}
+                {['paid', 'collected'].includes(stack.payment) && <span className="detail-paid">已收款</span>}
               </p>
             </div>
           </div>
@@ -138,6 +156,15 @@ export function StackDetail({
           </div>
         </header>
 
+        {order && (
+          <div className="phone-order">
+            <b>手机订单 {order.no}</b>
+            {order.copies && <span>{order.copies} 份{order.copies > 1 ? (order.collate ? ' · 逐份' : ' · 逐页') : ''}</span>}
+            {order.binding && <span>{[order.binding.name, order.binding.optionName].filter(Boolean).join(' · ')}（装订费 {money(order.binding.price)}，柜台另计）</span>}
+            {order.estimated && <span>部分页数为估算，请核对</span>}
+            {order.note && <strong>留言　{order.note}</strong>}
+          </div>
+        )}
         <div className="detail-items">
           {items.map((cfg, idx) => (
             <div
@@ -192,9 +219,32 @@ export function StackDetail({
         <div className="detail-files-head">
           <label className="check-all">
             <input type="checkbox" checked={allSelected} onChange={selectAll} />
-            <span>全选</span>
+            <span>{printable.length < stack.files.length ? '全选正文' : '全选'}</span>
           </label>
-          <span>拖动文件可复制到外部，多选可一起拖出；拖动卡片可调整打印顺序</span>
+          {printable.some((f) => Number(f.printed) > 0) && printable.some((f) => !Number(f.printed)) &&
+            <button type="button" className="link-btn" onClick={() => {
+              const next = new Set(printable.filter((f) => !Number(f.printed)).map((f) => f.id));
+              setSelected(next);
+              setPageRange('');
+              autoAdjustForSelection(next);
+            }}>只选未打印</button>}
+          {groups.size > 1 ? (
+            <div className="spec-groups" aria-label="按手机规格选中文件">
+              按规格选中
+              {[...groups].map(([label, ids]) => (
+                <button type="button" key={label}
+                  aria-pressed={selectedFiles.length === ids.length && ids.every((id) => selected.has(id))}
+                  onClick={() => {
+                    const next = new Set(ids);
+                    setSelected(next);
+                    setPageRange('');
+                    autoAdjustForSelection(next);
+                  }}>
+                  {label}（{ids.length}）
+                </button>
+              ))}
+            </div>
+          ) : <span>拖动文件可复制到外部，多选可一起拖出；拖动卡片可调整打印顺序</span>}
           <span className="detail-file-count">已选 {selectedFiles.length} / {stack.files?.length || 0}</span>
         </div>
 
@@ -239,7 +289,7 @@ export function StackDetail({
                     onReorderFiles(stack.id, from, file.id);
                   }}
                   onContextMenu={(e) => {
-                    if (Number(file.printed) <= 0 || stack.payment === 'paid') return;
+                    if (!(file.printed > 0) || ['paid', 'collected'].includes(stack.payment)) return;
                     e.preventDefault();
                     e.stopPropagation();
                     setFileCtx({ x: Math.min(e.clientX, window.innerWidth - 180), y: Math.min(e.clientY, window.innerHeight - 80), file });
@@ -280,7 +330,7 @@ export function StackDetail({
               <FileText size={34} strokeWidth={1.3} />
               <h3>这个堆叠还没有文件</h3>
               <p>把文件拖到窗口，或点击下方按钮添加。</p>
-              <Button variant="primary" icon={Plus} onClick={() => onAddFiles?.(stack.id)}>添加文件</Button>
+              <Button variant="primary" icon={Plus} disabled={stack.archived} title={stack.archived ? '请先恢复堆叠' : '添加文件'} onClick={() => onAddFiles?.(stack.id)}>添加文件</Button>
             </div>
           )}
         </div>
@@ -290,17 +340,19 @@ export function StackDetail({
             <div className="detail-summary">
               <b>{stack.title}</b>
               <span>· 已选 {selectedFiles.length} 个文件 · {copies} 份 · 共 {totalPages} 页</span>
-              <span className="summary-amount">已选中金额 {money(estimate)} <em>（{billingCount(totalPages, item)} {item?.unit || '面'} × {money(item?.price)}）</em></span>
+              {mixed ? <span className="chip chip-warn">含不同规格，请按规格分组打印</span> : (
+                <span className="summary-amount">预估打印费 {money(estimate.amount)} <em>（每份 {estimate.count} {item?.unit || '面'} × {copies} 份）</em></span>
+              )}
               {item ? <span className="summary-config">· {item.name} · {printers.find((p) => p.name === item.printer)?.displayName || item.printer || printers.find((p) => p.isDefault)?.displayName || '系统默认打印机'}</span> : null}
               {stack.phone ? <span className="summary-config">· 手机 {stack.phone}</span> : null}
-              {stack.quoteAmount != null ? <span className="summary-config">· 手机报价 {money(stack.quoteAmount)}</span> : null}
+              {stack.quoteAmount != null ? <span className="summary-config">· 手机整单预估 {money(stack.quoteAmount)}</span> : null}
               {stack.coverage ? <span className="summary-config">· 覆盖率 {(stack.coverage * 100).toFixed(1)}%</span> : null}
             </div>
             <div className="detail-print-controls">
-              <div className="mini-switch-row" title="开启＝逐份（一份打完再打下一份）；关闭＝逐页（先把每页打够份数）">
+              <div className="mini-switch-row" title="开启后逐份打印。关闭时单面逐页、双面逐张，保留正反面顺序。">
                 <span>逐份打印</span>
                 <Toggle checked={collate} onChange={setCollate} label="逐份打印" />
-                <em className="merge-hint">{collate ? '逐份' : '逐页'}</em>
+                <em className="merge-hint">{collate ? '逐份' : item?.duplex === 'simplex' ? '逐页' : '逐张'}</em>
               </div>
               <div className="mini-switch-row merge-print-switch" title="开启后多个文件合并成一个打印任务；关闭后按文件顺序逐个发送。含 PDF 时默认关闭，纯图片默认开启。">
                 <span>合并打印</span>
@@ -309,7 +361,7 @@ export function StackDetail({
               </div>
               <label className="inline-field">
                 <span>页码</span>
-                <input value={pageRange} onChange={(e) => setPageRange(e.target.value)} placeholder="—" aria-label="页码范围" />
+                <input value={pageRange} onChange={(e) => setPageRange(e.target.value)} placeholder="全部" title="对每个文件分别选页，例如 1,3-5" aria-invalid={!!rangeError} aria-label="页码范围" />
               </label>
               <label className="inline-field copies-field">
                 <span>打印份数</span>
@@ -321,7 +373,7 @@ export function StackDetail({
                 <div className="stepper small">
                   <button type="button" onClick={() => setCopies(Math.max(1, copies - 1))} aria-label="减少份数"><Minus size={12} /></button>
                   <input value={copies} onChange={(e) => setCopies(Math.max(1, Math.min(99, Number(e.target.value.replace(/\D/g, '')) || 1)))} aria-label="份数" />
-                  <button type="button" onClick={() => setCopies(copies + 1)} aria-label="增加份数"><Plus size={12} /></button>
+                  <button type="button" disabled={copies >= 99} onClick={() => setCopies(copies + 1)} aria-label="增加份数"><Plus size={12} /></button>
                 </div>
               </label>
               <button type="button" className="primary-print-btn" onClick={handlePrint} disabled={!selectedFiles.length}>
@@ -332,9 +384,9 @@ export function StackDetail({
           </div>
           <div className="detail-action-row">
             <button type="button" className="tool-chip" onClick={() => onReveal?.(stack.files?.[0]?.path || stack.folder)}><FolderOpen size={14} /> 打开文件夹</button>
-            <button type="button" className="tool-chip" onClick={() => onPrintLabel?.(stack)}><Tags size={14} /> 打印标签 <b>{money(stackAmount(stack, item))}</b></button>
-            <button type="button" className="tool-chip" onClick={() => { onArchive?.(stack.id, false); onClose?.(); }}><Tag size={14} /> 不打标签</button>
-            <button type="button" className="tool-chip" onClick={() => onAddFiles?.(stack.id)}><Plus size={14} /> 添加文件</button>
+            <button type="button" className="tool-chip" onClick={() => onPrintLabel?.(stack)}><Tags size={14} /> 打印标签 {(!order || stack.frozenAmount != null) && <b>{money(stackAmount(stack, item))}</b>}</button>
+            <button type="button" className="tool-chip" onClick={() => { onArchive?.(stack.id, false); onClose?.(); }}><Tag size={14} /> {stack.archived ? '恢复到工作台' : '归档'}</button>
+            <button type="button" className="tool-chip" disabled={stack.archived} title={stack.archived ? '请先恢复堆叠' : '添加文件'} onClick={() => onAddFiles?.(stack.id)}><Plus size={14} /> 添加文件</button>
             <button type="button" className="tool-chip" onClick={() => onOpenImposition?.(selectedFiles, 'long')}><Scissors size={14} /> 长图分割</button>
             <button type="button" className="tool-chip" onClick={() => onOpenImposition?.(selectedFiles, 'a3')}><LayoutGrid size={14} /> 文件拼版</button>
             <span className="detail-foot-note"><Info size={13} /> 双击文件可打开；拖动文件可加入其他堆叠</span>
@@ -342,7 +394,7 @@ export function StackDetail({
         </footer>
         {fileCtx ? (
           <div className="context-menu file-context" style={{ left: fileCtx.x, top: fileCtx.y }} onMouseLeave={() => setFileCtx(null)}>
-            <button type="button" onClick={() => { onMarkPaid?.(stack); setFileCtx(null); }}>标记已付款</button>
+            <button type="button" onClick={() => { onMarkPaid?.(stack); setFileCtx(null); }}>登记收款</button>
             <button type="button" onClick={() => setFileCtx(null)}>取消</button>
           </div>
         ) : null}

@@ -1,12 +1,12 @@
 import QRCode from 'qrcode';
-import { formatDate, money, shortId, stackPages, stackAmount } from './format.js';
+import { formatDate, money, orderNumber, stackPages, stackAmount } from './format.js';
 
 export function labelDataForStack(stack, item, settings) {
-  const pages = stackPages(stack);
+  const pages = stack.output?.pages ?? stackPages(stack);
   const amount = stackAmount(stack, item);
   return {
     id: stack.id,
-    short: shortId(stack.id),
+    short: orderNumber(stack),
     title: stack.title || '未命名堆叠',
     customer: stack.customer || '散客',
     pages,

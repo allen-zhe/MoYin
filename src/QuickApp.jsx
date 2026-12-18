@@ -1,13 +1,22 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Minus, X, Printer, Smartphone, Pin } from 'lucide-react';
+import { activeAccent, themeStyle } from './lib/appearance.js';
+import { CustomerDialog } from './components/CustomerDialog.jsx';
+import { clearedQuick } from './lib/workbench.js';
 import { QuickPanel } from './components/QuickPanel.jsx';
 import { Logo } from './components/Logo.jsx';
 import { ToastStack, Spinner } from './components/ui.jsx';
 import { preparePrint, executePrint, shouldMergePrint } from './lib/print.js';
-import { amountForPages, money, uid } from './lib/format.js';
+import { money, uid } from './lib/format.js';
+import { printCost, runBatches } from './lib/printRun.js';
+import { withVirtualPrinter } from './lib/virtualPrinter.js';
+import { validateItem } from './lib/printerCaps.js';
 import { labelDataForStack, labelPageHtml, makeQr } from './lib/label.js';
 
 export function QuickApp() {
+  const [customers, setCustomers] = useState([]);
+  const [choosing, setChoosing] = useState(false);
+  const [accent, setAccent] = useState(null);
   const [data, setData] = useState(null);
   const [items, setItems] = useState([]);
   const [printers, setPrinters] = useState([]);
@@ -16,6 +25,7 @@ export function QuickApp() {
   const [pinned, setPinned] = useState(false);
   const [toasts, setToasts] = useState([]);
   const stateRef = useRef(null);
+  const submitting = useRef(false);
 
   const notify = useCallback((message, type = 'info') => {
     const id = uid('t_');
@@ -24,12 +34,20 @@ export function QuickApp() {
   }, []);
 
   useEffect(() => {
+    const off = window.cloudPrint.onQuickSnapshot(({ quick: snapshot, customers: list, accent: color }) => {
+      setAccent(color);
+      setQuick((prev) => ({ ...snapshot, copies: prev.copies }));
+      setCustomers(list || []);
+    });
     (async () => {
       try {
         const boot = await window.cloudPrint.init();
         setData(boot);
+        setAccent(activeAccent(boot.state.settings));
         stateRef.current = boot.state;
         setQuick(boot.state.quick || quick);
+        setCustomers(boot.state.customers || []);
+        window.cloudPrint.notifyQuickReady();
         setPinned(!!boot.state.settings?.quickAlwaysOnTop);
         const scheme = boot.state.schemes.find((s) => s.id === boot.state.activeSchemeId) || boot.state.schemes[0];
         setItems(scheme.items.slice(0, 12));
@@ -38,6 +56,7 @@ export function QuickApp() {
         notify(err.message || '启动失败', 'error');
       }
     })();
+    return off;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -50,48 +69,47 @@ export function QuickApp() {
   }
 
   async function print(files, item) {
-    if (printing) return;
-    const copies = Math.max(1, Number(quick.copies) || 1);
-    setPrinting({ percent: 2, stage: 'render', title: '正在准备打印', detail: `${files.length} 个文件 · ${copies} 份` });
+    if (printing || submitting.current) return notify('已有任务正在提交，请稍后重试', 'warn');
+    const check = validateItem(item, printers);
+    if (!check.ok) return notify(check.error, 'error');
+    submitting.current = true;
+    const copies = Math.max(1, Math.min(99, Math.floor(Number(quick.copies)) || 1));
+    const jobId = uid('t_');
+    setPrinting({ jobId, percent: 2, stage: 'render', title: '正在准备打印', detail: `${files.length} 个文件 · ${copies} 份` });
     try {
       const batches = shouldMergePrint(files) ? [files] : files.map((f) => [f]);
-      let totalPages = 0;
-      for (let bi = 0; bi < batches.length; bi += 1) {
-        const multi = batches.length > 1;
-        if (multi) setPrinting({ percent: 2, stage: 'render', title: `正在准备打印 ${bi + 1}/${batches.length}`, detail: `${batches[bi].map((f) => f.name).join('、')} · ${copies} 份` });
-        const prepared = await preparePrint(batches[bi], item, {
-          copies, dpi: stateRef.current.settings.pdfDpi || 300, onProgress: (p) => setPrinting((prev) => ({ ...prev, ...p })),
+      const run = await runBatches(batches, (batch) => preparePrint(batch, item, {
+        copies, dpi: stateRef.current.settings.pdfDpi || 300,
+        onProgress: (p) => setPrinting((prev) => prev?.jobId === jobId ? ({ ...prev, ...p }) : prev),
+      }), (prepared, i) => {
+        setPrinting({ percent: 82, stage: 'spooling', title: `正在发送 ${i + 1}/${batches.length}` });
+        return executePrint({
+          ...prepared, item, copies, simulate: stateRef.current.settings.simulatePrint, jobId,
+          label: prepared.files.length === 1 ? prepared.files[0].name.replace(/\.[^.]+$/, '') : '',
         });
-        totalPages += prepared.pages;
-        setPrinting((prev) => ({ ...prev, percent: 82, stage: 'spooling', title: multi ? `正在发送 ${bi + 1}/${batches.length}` : '正在发送到打印机' }));
-        const result = await executePrint({
-          html: prepared.html, images: prepared.images, orientations: prepared.orientations, item, copies, paper: prepared.paper, landscape: prepared.landscape,
-          simulate: stateRef.current.settings.simulatePrint, jobId: uid('t_'),
-          label: batches[bi].length === 1 ? String(batches[bi][0].name || '').replace(/\.[^.]+$/, '') : '',
-          onProgress: (p) => setPrinting((prev) => ({ ...prev, ...p })),
-        });
-        if (!result.ok) throw new Error(result.error || '打印失败');
-      }
-      const amount = Math.round(amountForPages(totalPages, item) * copies * 100) / 100;
-      const next = {
-        ...quick,
-        amount: Math.round((quick.amount + amount) * 100) / 100,
-        count: quick.count + files.length,
-        items: [...(quick.items || []), ...files.map((f) => ({ name: f.name, pages: f.pages || 1 }))],
-      };
-      setQuick(next);
-      await window.cloudPrint.notifyQuickPrinted({ amount, count: files.length, items: files.map((f) => ({ name: f.name, pages: f.pages || 1 })) });
-      notify(`已打印 ${totalPages} 页 · ${money(amount)}`, 'success');
+      });
+      if (run.message) notify(run.message, run.error ? 'error' : 'warn');
+      if (run.paths.length) notify('已保存检查 PDF ' + run.paths.length + ' 个，未计费', 'success');
+      if (!run.sent.length || run.result.virtual) { setPrinting(null); return; }
+      const { amount } = printCost(run.pages, item, copies);
+      const added = run.sent.map((f) => ({ name: f.name, pages: f.printedPages * copies }));
+      setQuick((prev) => ({
+        ...prev, amount: Math.round((prev.amount + amount) * 100) / 100,
+        count: prev.count + added.length, items: [...(prev.items || []), ...added],
+      }));
+      await window.cloudPrint.notifyQuickPrinted({ amount, count: added.length, items: added });
+      if (run.remaining) { setPrinting(null); return; }
+      notify(`已提交 ${run.totalPages * copies} 页 · ${money(amount)}`, 'success');
       setPrinting({ percent: 100, stage: 'done', title: '打印任务已提交', detail: '可在主窗口继续收款或打印标签' });
       setTimeout(() => setPrinting(null), 900);
     } catch (err) {
       notify(err.message || '打印失败', 'error');
       setPrinting(null);
-    }
+    } finally { submitting.current = false; }
   }
 
   async function printLabel() {
-    if (!quick.amount) return notify('当前没有可打印的快捷订单', 'warn');
+    if (!quick.amount && !quick.count) return notify('当前没有可打印的快捷订单', 'warn');
     const item = items[0];
     const stack = {
       id: uid('quick_'), title: '快捷打印', customer: quick.customer,
@@ -110,7 +128,7 @@ export function QuickApp() {
       simulate: settings.simulatePrint,
     });
     if (result.ok) {
-      setQuick((prev) => ({ ...prev, amount: 0, count: 0, items: [] }));
+      setQuick(clearedQuick);
       await window.cloudPrint.notifyQuickCleared?.();
       notify('取件标签已打印');
     } else notify(result.error || '标签打印失败', 'error');
@@ -121,7 +139,7 @@ export function QuickApp() {
   }
 
   return (
-    <div className="quick-window">
+    <div className="quick-window" style={themeStyle(accent)}>
       <div className="titlebar quick-titlebar" onDoubleClick={() => {}}>
         <div className="titlebar-brand"><Logo size={18} /><span>快捷打印</span><span className="titlebar-ver">独立窗口</span></div>
         <div className="titlebar-actions">
@@ -152,7 +170,8 @@ export function QuickApp() {
         onDropFiles={drop}
         onPrintLabel={printLabel}
         onOpenWindow={() => {}}
-        onClear={() => setQuick((prev) => ({ ...prev, amount: 0, count: 0, items: [] }))}
+        onCustomer={() => setChoosing(true)}
+        onClear={() => { setQuick(clearedQuick); window.cloudPrint.notifyQuickCleared(); }}
         onCopies={(n) => setQuick((prev) => ({ ...prev, copies: n }))}
         onOpenSettings={() => notify('请在主窗口修改打印配置', 'info')}
         onReorder={(from, to) => setItems((prev) => {
@@ -163,6 +182,14 @@ export function QuickApp() {
           return next;
         })}
       />
+      {choosing && <CustomerDialog current={quick} customers={customers} onClose={() => setChoosing(false)}
+        onChange={(change) => {
+          window.cloudPrint.notifyQuickCustomer(change);
+          if (change.selection) {
+            setQuick((prev) => ({ ...prev, ...change.selection }));
+            setChoosing(false);
+          }
+        }} />}
       {printing ? (
         <div className="print-overlay">
           <div className="print-progress-card">

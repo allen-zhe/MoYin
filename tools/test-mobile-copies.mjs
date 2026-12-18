@@ -13,7 +13,7 @@ assert.match(page, /id="collateOn"/, 'mobile page has a collated option');
 assert.match(page, /id="collateOff"/, 'mobile page has an uncollated option');
 assert.match(page, /fd\.append\('copies'/, 'uploads include copies');
 assert.match(page, /fd\.append\('collate'/, 'uploads include the collate flag');
-assert.match(page, /copies:\s*copies,\s*collate:/, 'quote items include copies and collate');
+assert.match(page, /image:\s*r\.image,\s*copies,\s*collate/, 'quote items include copies and collate');
 
 const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'moprint-mobile-test-'));
 let received = null;
@@ -29,7 +29,7 @@ try {
   await server.start(0);
   const info = server.info();
   const html = await (await fetch(`http://127.0.0.1:${info.port}/r/${info.token}`)).text();
-  assert.match(html, /3\. 打印份数/);
+  assert.match(html, /for="copies">打印份数/);
   assert.match(html, /逐份：每一份都从第 1 页打印到最后一页/);
 
   const form = new FormData();

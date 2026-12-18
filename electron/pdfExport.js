@@ -1,12 +1,13 @@
 const fs = require('fs');
 const path = require('path');
 const { PDFDocument } = require('pdf-lib');
+const { buildPrintOrder, buildOrientationOrder } = require('./printOrder');
 
 const PAPER_POINTS = {
   A3: [841.89, 1190.55],
   A4: [595.28, 841.89],
   A5: [419.53, 595.28],
-  Letter: [612, 792],
+  LETTER: [612, 792],
   '5寸': [252, 360],
   '6寸': [288, 432],
   '7寸': [360, 504],
@@ -33,29 +34,26 @@ async function exportImagesPdf(job, filePath) {
 
   const paper = String(job.pageSize || job.item?.paper || 'A4').toUpperCase();
   const base = PAPER_POINTS[paper] || PAPER_POINTS.A4;
-  const copies = Math.max(1, Math.min(99, Number(job.copies) || 1));
-  const orientations = Array.isArray(job.orientations) ? job.orientations : [];
-
-  let pageCount = 0;
-  for (let copy = 0; copy < copies; copy += 1) {
-    for (let i = 0; i < images.length; i += 1) {
-      const { bytes, mime } = decodeDataUrl(images[i]);
-      const image = mime === 'image/jpeg' ? await pdf.embedJpg(bytes) : await pdf.embedPng(bytes);
-      const landscape = orientations.length ? !!orientations[i] : !!job.landscape;
-      const width = landscape ? base[1] : base[0];
-      const height = landscape ? base[0] : base[1];
-      const page = pdf.addPage([width, height]);
-      const fit = image.scaleToFit(width, height);
-      page.drawImage(image, {
-        x: (width - fit.width) / 2,
-        y: (height - fit.height) / 2,
-        width: fit.width,
-        height: fit.height,
-      });
-      pageCount += 1;
+  const order = buildPrintOrder(images.length, job.copies, job.collate, job.duplex || job.item?.duplex);
+  const orientations = buildOrientationOrder(order, job.orientations, job.landscape);
+  const embedded = new Map();
+  for (let pageNo = 0; pageNo < order.length; pageNo++) {
+    const index = order[pageNo];
+    const [width, height] = orientations[pageNo] ? [base[1], base[0]] : base;
+    const page = pdf.addPage([width, height]);
+    if (index < 0) continue;
+    if (!embedded.has(index)) {
+      const { bytes, mime } = decodeDataUrl(images[index]);
+      embedded.set(index, mime === 'image/jpeg' ? await pdf.embedJpg(bytes) : await pdf.embedPng(bytes));
     }
+    const image = embedded.get(index);
+    const scale = job.item?.scale;
+    const ratio = scale === 'actual' && job.widthsPt?.[index] > 0 ? job.widthsPt[index] / image.width
+      : (scale === 'fill' ? Math.max : Math.min)(width / image.width, height / image.height);
+    const size = image.scale(ratio);
+    page.drawImage(image, { x: (width - size.width) / 2, y: (height - size.height) / 2, ...size });
   }
-
+  const pageCount = order.length;
   const out = await pdf.save();
   fs.mkdirSync(path.dirname(filePath), { recursive: true });
   fs.writeFileSync(filePath, Buffer.from(out));

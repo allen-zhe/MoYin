@@ -27,7 +27,7 @@ export function LabelSettings({ open, settings, printers, onClose, onChange, onP
     shop: settings.labelShopName || '墨印',
     footer: settings.labelFooter || '扫码查看订单 · 凭单取件',
     title: '堆叠1',
-    printerIndex: settings.printerIndexes?.[settings.labelPrinter] || '',
+    printerIndex: settings.printerIndexes?.[settings.labelPrinter || ''] || '',
   }), [settings.labelShopName, settings.labelFooter, settings.printerIndexes, settings.labelPrinter]);
 
   useEffect(() => {
@@ -42,15 +42,15 @@ export function LabelSettings({ open, settings, printers, onClose, onChange, onP
     <Modal
       open={open}
       onClose={onClose}
-      title="标签设置"
-      subtitle="修改后自动保存。"
+      title="取件标签设置"
+      subtitle="打印纸质取件凭条，二维码内是订单摘要。顾客扫码上传文件，请用「手机传输」。设置自动保存。"
       size="lg"
       className="label-settings-modal"
     >
       <div className="label-settings-grid">
         <div className="label-settings-form">
           <section className="label-section">
-            <h4>打印机</h4>
+            <h4>取件凭条打印机</h4>
             <div className="label-printer-row">
               <Select value={settings.labelPrinter || ''} onChange={(e) => update({ labelPrinter: e.target.value })} title={capabilitySummary(printerFor(nativePrinters, settings.labelPrinter))}>
                 <option value="">系统默认打印机</option>
@@ -61,8 +61,8 @@ export function LabelSettings({ open, settings, printers, onClose, onChange, onP
             <span className="label-cap">{capabilitySummary(printerFor(nativePrinters, settings.labelPrinter))}</span>
             <div className="label-index-card">
               <div>
-                <b>文档打印机序号</b>
-                <span>每台打印机设置一个编号，显示在计费金额左侧</span>
+                <b>标签机编号（可选）</b>
+                <span>印在金额旁，方便店员区分出签设备</span>
               </div>
               <input
                 className="control input printer-index-input"
@@ -71,7 +71,7 @@ export function LabelSettings({ open, settings, printers, onClose, onChange, onP
                 max="99"
                 placeholder="序号"
                 value={settings.printerIndexes?.[settings.labelPrinter || ''] || ''}
-                onChange={(e) => update({ printerIndexes: { ...(settings.printerIndexes || {}), [settings.labelPrinter || '']: Math.max(1, Math.min(99, Number(e.target.value) || 0)) || '' } })}
+                onChange={(e) => update({ printerIndexes: { ...(settings.printerIndexes || {}), [settings.labelPrinter || '']: e.target.value ? Math.max(1, Math.min(99, Math.trunc(Number(e.target.value)))) : '' } })}
                 title="显示在标签金额旁的打印机编号"
               />
             </div>
