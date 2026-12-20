@@ -1,4 +1,4 @@
-import { renderPdfPages, renderImagePage, isPdf, isImage, isOffice, toLocalUrl } from './pdf.js';
+import { fileRevision, renderPdfPages, renderImagePage, isPdf, isImage, isOffice, toLocalUrl } from './pdf.js';
 import { filePages, parsePageRange } from './format.js';
 import { VIRTUAL_PDF_NAME } from './virtualPrinter.js';
 
@@ -82,7 +82,7 @@ export async function renderFilePages(file, item, { dpi = 300, range = '', onPro
   if (dpi === 'auto') dpi = isImage(file) ? 600 : 300;
   const ext = String(file.ext || '').toLowerCase();
   if (ext === 'pdf') {
-    return renderPdfPages(file.path, { dpi, range, onPage: (n, total) => onProgress?.(n, total) });
+    return renderPdfPages(file.path, { revision: fileRevision(file), dpi, range, onPage: (n, total) => onProgress?.(n, total) });
   }
   if (isOffice(file)) {
     let pdfPath = file.convertedPdf;
@@ -91,7 +91,7 @@ export async function renderFilePages(file, item, { dpi = 300, range = '', onPro
       if (!res?.ok) throw new Error(res?.error || 'Office 文档转换失败');
       pdfPath = res.pdfPath;
     }
-    return renderPdfPages(pdfPath, { dpi, range, onPage: (n, total) => onProgress?.(n, total) });
+    return renderPdfPages(pdfPath, { revision: fileRevision(file), dpi, range, onPage: (n, total) => onProgress?.(n, total) });
   }
   if (ext === 'txt') {
     const pages = await renderTextPages(file, item, dpi);
@@ -99,7 +99,7 @@ export async function renderFilePages(file, item, { dpi = 300, range = '', onPro
   }
   if (isImage(file)) {
     if (!parsePageRange(range, 1).length) return [];
-    return [await renderImagePage(file.path, dpi)];
+    return [await renderImagePage(file.path, dpi, fileRevision(file))];
   }
   throw new Error(`暂不支持 ${ext.toUpperCase()} 格式，请先转为 PDF 或图片。`);
 }

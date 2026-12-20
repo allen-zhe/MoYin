@@ -9,7 +9,7 @@ import { build } from 'esbuild';
 const bundle = await build({
   entryPoints: ['src/lib/workbench.js'], platform: 'node', format: 'esm', bundle: true, write: false,
 });
-const { availableTitle, restoreOrder, canAppendWatch, changeCustomer, customerFields, clearedQuick } =
+const { freshWorkbenchFiles, watchTarget, duplicateHints, sharedFileCount, planCloseAll, closeAll, undoCloseAll, availableTitle, restoreOrder, canAppendWatch, changeCustomer, customerFields, clearedQuick } =
   await import('data:text/javascript;base64,' + Buffer.from(bundle.outputFiles[0].contents).toString('base64'));
 
 const archived = { id: 'old', title: '堆叠1', archived: true, folder: 'old', frozenAmount: 7, settledAmount: 3 };
@@ -58,5 +58,58 @@ try {
   await assert.rejects(createStackFolder(root, '..'));
 } finally {
   await fs.rm(root, { recursive: true, force: true });
+}
+
+
+{
+  const draft = { id:'draft', title:'堆叠1', files:[{ printed:0 }] };
+  const phone = { id:'phone', source:'receive', title:'顾客' };
+  const paid = { id:'payment', title:'有流水' };
+  const partial = { id:'partial', title:'部分打印', files:[{ printed:1 }] };
+  const empty = { id:'empty', title:'空白' };
+  const input = [draft, phone, paid, partial, empty, archived];
+  const plan = planCloseAll({ stacks:input, payments:[{stackId:paid.id}] });
+  const batch = { ...plan, time:55 };
+  const incoming = {id:'new', title:'堆叠1'};
+  const closed = closeAll([...input, incoming], batch);
+  assert.deepEqual(closed.map(s=>s.id),['phone','payment','partial','old','new']);
+  assert.equal(closed[3],archived);
+  assert.equal(closed[4],incoming);
+  assert.ok(closed.slice(0,3).every(s=>s.archived));
+  assert.equal(closeAll([{...draft, title:'已变更'}],batch).length,1);
+  const afterPayment=closed.map(s=>s.id===paid.id ? {...s, payment:'paid', updatedAt:56} : s);
+  const merged=undoCloseAll(afterPayment,batch);
+  assert.equal(merged.find(s=>s.id===paid.id).payment,'paid');
+  assert.equal(merged.find(s=>s.id===paid.id).updatedAt,56);
+  assert.equal(merged.find(s=>s.id==='draft').title,'堆叠2');
+  assert.equal(merged.find(s=>s.id==='new'),incoming);
+  assert.deepEqual(merged.filter(s=>s.archived),[archived]);
+  assert.equal(merged.length,7);
+}
+
+{
+  const f = {id:'first',path:'D:/work/Example.pdf',name:'Example.pdf'};
+  const same = {id:'again',path:'d:/WORK/example.PDF',name:'example.PDF'};
+  const other = {...same,id:'elsewhere',path:'d:/elsewhere/example.pdf'};
+  const a = {id:'a',files:[f]};
+  const b = {id:'b',files:[other,same]};
+  assert.deepEqual(freshWorkbenchFiles([a],[same,other,other]),[other]);
+  assert.deepEqual(freshWorkbenchFiles([], [same,f]),[same]);
+  assert.deepEqual(freshWorkbenchFiles([{...a,archived:true}], [same]),[same]);
+  assert.equal(sharedFileCount([a,b],[same,other],b.id),1);
+  assert.equal(duplicateHints([a,b]).get(a.id),'重复');
+  assert.equal(duplicateHints([a,{...b,files:[other]}]).get(b.id),'同名');
+  assert.equal(duplicateHints([{...a,archived:true},b]).size,0);
+  const older = {...watch,id:'older',title:'自动整理 1',createdAt:50};
+  const newer = {...watch,id:'newer',title:'自动整理 2',createdAt:75};
+  assert.equal(watchTarget([newer,older],[],101),newer);
+  for (const patch of [{customerId:'named'},{archived:true},{frozenAmount:3},{payment:'paid'},{printedAt:88}]) {
+    assert.equal(watchTarget([{...newer,...patch},older],[],101),null);
+  }
+  assert.equal(watchTarget([newer,older],[{stackId:newer.id}],101),null);
+  assert.equal(watchTarget(restoreOrder([{...newer,archived:true}],newer.id,100),[],101),null);
+  assert.equal(watchTarget([{...newer,watchAddedAt:1,updatedAt:600001}],[],600002),null);
+  const batch = {...planCloseAll({stacks:[newer,archived,older]}),time:150};
+  assert.deepEqual(undoCloseAll(closeAll([newer,archived,older],batch),batch),[newer,archived,older]);
 }
 console.log('Workbench tests passed.');

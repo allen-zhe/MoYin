@@ -1,7 +1,7 @@
 import {
   Minus, Square, Copy, X, Search, Printer, Tags, Pin, Smartphone, Plus, Settings2,
   Clock3, ArrowUpDown, PanelRightClose, PanelRightOpen, FolderOpen, ChevronDown, Check,
-  LayoutGrid, Archive, Files, ChartNoAxesCombined, Wallet, Info, MessageSquare,
+  LayoutGrid, Files, ChartNoAxesCombined, Wallet, Info, MessageSquare,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { Logo } from './Logo.jsx';
@@ -18,7 +18,7 @@ export function TitleBar({ version, alwaysOnTop, onToggleAlwaysOnTop }) {
       <div className="titlebar-brand">
         <Logo size={27} />
         <span>墨印</span>
-        <span className="titlebar-ver">V{version || '1.5.13'}</span>
+        <span className="titlebar-ver">V{version || '1.5.14'}</span>
       </div>
       <div className="titlebar-actions" onDoubleClick={(e) => e.stopPropagation()}>
         <button type="button" title="窗口置顶" aria-label="窗口置顶" aria-pressed={!!alwaysOnTop}
@@ -39,8 +39,7 @@ export function TitleBar({ version, alwaysOnTop, onToggleAlwaysOnTop }) {
 
 const SCOPES = [
   { value: 'active', label: '工作台', icon: LayoutGrid },
-  { value: 'archived', label: '已归档', icon: Archive },
-  { value: 'all', label: '所有订单', icon: Files },
+  { value: 'all', label: '订单记录', icon: Files },
 ];
 
 export function Sidebar({ scope, setScope, onOpenStats, onOpenRecover, onOpenQueue, onOpenLabel,
@@ -50,7 +49,7 @@ export function Sidebar({ scope, setScope, onOpenStats, onOpenRecover, onOpenQue
       <div className="nav-label">订单</div>
       <div className="scope-tabs" aria-label="订单范围">
         {SCOPES.map(({ value, label, icon: Icon }) => (
-          <button key={value} aria-pressed={scope === value} className={scope === value ? 'active' : ''}
+          <button key={value} aria-pressed={(scope === 'archived' ? 'all' : scope) === value} className={(scope === 'archived' ? 'all' : scope) === value ? 'active' : ''}
             onClick={() => setScope(value)}><Icon />{label}</button>
         ))}
       </div>
@@ -78,7 +77,7 @@ export function Header({ scope, search, setSearch, onOpenReceive, receiveRunning
   const toggleLabel = quickDetached ? '收回快捷打印' : quickOpen ? '隐藏快捷打印' : '显示快捷打印';
   return (
     <header className="main-header">
-      <h1>{SCOPES.find((s) => s.value === scope)?.label}</h1>
+      <h1>{scope === 'active' ? '工作台' : '订单记录'}</h1>
       <div className="header-search">
         <Search size={17} />
         <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="搜索单号、客户、手机号或文件" aria-label="搜索" />
@@ -159,11 +158,11 @@ const STATUS_TABS = [
   { value: 'paid', label: '已收款' },
 ];
 
-export function Toolbar({ filter, setFilter, countByStatus, sort, setSort, range, setRange, scope }) {
+export function Toolbar({ filter, setFilter, countByStatus, sort, setSort, range, setRange }) {
   return (
     <div className="toolbar">
       <div className="status-tabs" role="group" aria-label="打印和收款状态">
-        {STATUS_TABS.filter((tab) => scope !== 'archived' || ['all', 'unpaid', 'paid'].includes(tab.value)).map(({ value, label }) => (
+        {STATUS_TABS.map(({ value, label }) => (
           <button key={value} aria-pressed={filter === value} className={filter === value ? 'active' : ''}
             onClick={() => setFilter(value)}>{label}<em>{countByStatus[value]}</em></button>
         ))}

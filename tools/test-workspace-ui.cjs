@@ -51,6 +51,10 @@ async function run() {
   for (const item of state.schemes[0].items) item.printer=printer.name;
   const names=['品牌视觉提案','采购合同','自然观察手册','季度销售明细','春季展览海报','项目实施计划'];
   const pdf = await Promise.all(names.map((_,i)=>sampleDoc(i)));
+  const replacement = await PDFDocument.create();
+  replacement.addPage([100,120]);
+  replacement.addPage([100,120]);
+  pdf.push(Buffer.from(await replacement.save()).toString('base64'));
   const now=Date.now();
   state.stacks = Array.from({length:9},(_,i)=>{
     const printed = i>=3 && i!==5;
@@ -66,7 +70,16 @@ async function run() {
   const mock=`<base href="${pathToFileURL(index).href}"><script>
     const fixture = ${JSON.stringify({state,printers:[printer],version:require('../package.json').version,simulate:true})};
     const files=${JSON.stringify(pdf)};
+    let nextId = 0;
+    const reused = i => ({...fixture.state.stacks[i].files[0], id:'again'+(++nextId), printed:0});
+    window.replacePdf = (i) => {
+      files[i%6] = files[6];
+      fixture.state.stacks[i].files[0] = {...fixture.state.stacks[i].files[0],mtime:12345,pages:null};
+      window.watchFiles([i]);
+    };
     window.cloudPrint = new Proxy({
+      onWatcherFiles:fn=>{window.watchFiles=ids=>fn(ids.map(reused));return ()=>{}},
+      pickFiles:async()=>[window.pickPath || '4'],statFiles:async paths=>paths.map(p=>reused(Number(p))),
       init:async()=>fixture,window:{isMaximized:async()=>false},saveState:async(value)=>{window.saved=value;return {}},
       listPrinters:async()=>fixture.printers,receiveInfo:async()=>({running:true}),
       readFile:async(id)=>({ok:true,data:Uint8Array.from(atob(files[Number(id)%6]),c=>c.charCodeAt(0))})
@@ -93,14 +106,19 @@ async function run() {
   await wc.insertCSS('* { transition-duration:0s !important; }');
   await snap('workbench');
   assert.equal(await js("document.querySelectorAll('.stack-preview img').length"),6);
-  for(const [scope,expected] of [[1,[6,4,2,1,1]],[2,[3,3,0]],[3,[9,4,5,4,1]]]){
+  for(const [scope,expected] of [[1,[6,4,2,1,1]],[2,[9,4,5,4,1]],[2,[3,0,3,3,0]]]){
     await click('.scope-tabs button:nth-child('+scope+')');
+    if(expected[0]===3) await click('.record-scope button:last-child');
+    if(expected[0]===9) await snap('orders');
     assert.deepEqual(await js("[...document.querySelectorAll('.status-tabs em')].map(e=>Number(e.textContent))"),expected);
     for(let i=0;i<expected.length;i++){
       await click('.status-tabs button:nth-child('+(i+1)+')');
       assert.equal(await js("document.querySelectorAll('.stack-card,.archive-row').length"),expected[i]);
     }
   }
+  await click('.scope-tabs button:last-child');
+  await click('.archive-row:first-child .archive-restore');
+  assert.equal(await js("document.querySelectorAll('.stack-card.active').length"),1);
   win.setContentSize(1120,720);
   await click('.scope-tabs button:first-child');
   await snap('narrow');
@@ -147,6 +165,90 @@ async function run() {
   await click('.quick-toggle');
   win.setContentSize(1440,940);
   await snap('jade');
+  const rows = () => js("document.querySelectorAll('.stack-card,.archive-row').length");
+  await click('.scope-tabs button:first-child');
+  await click('.status-tabs button:nth-child(2)');
+  await click('.clear-workbench');
+  assert.match(await js("document.querySelector('.confirm-message').textContent"),/隐藏的 2 个/);
+  await snap('confirm-close-all');
+  await click('.modal-close');
+  assert.equal(await rows(),4);
+  await click('.clear-workbench');
+  await click('.btn-danger');
+  assert.equal(await rows(),0);
+  await snap('closed');
+  await click('.scope-tabs button:last-child');
+  assert.equal(await rows(),5);
+  await click('.batch-undo button');
+  assert.equal(await rows(),6);
+  await click('.clear-workbench');
+  await click('.btn-danger');
+  await delay(8300);
+  assert.ok(await js("!document.querySelector('.batch-undo')"));
+  assert.equal(await js('window.saved.stacks.length'),5);
+  assert.ok(await js('window.saved.stacks.every(s=>s.archived && s.files.length===1)'));
+  // 清空后用旧订单的路径重新自动整理，再从详情中手动添加另一份历史文件。
+  await js('window.watchFiles([3,3])');
+  await delay(500);
+  assert.equal(await rows(),1,'归档路径不应阻止自动整理');
+  assert.equal(await js("window.saved.stacks[0].files.length"),1);
+  assert.ok(await js("!document.querySelector('.stack-card .chip-danger')"));
+  await js("document.querySelector('.stack-card').dispatchEvent(new MouseEvent('dblclick',{bubbles:true}))");
+  await delay(200);
+  await click('.detail-modal [title="添加文件"]');
+  await delay(500);
+  assert.equal(await js("window.saved.stacks[0].files.length"),2,'可手动添加归档订单里的文件');
+  await click('.detail-modal [title="添加文件"]');
+  await js('window.watchFiles([4,6])');
+  await delay(600);
+  assert.equal(await js("window.saved.stacks[0].files.length"),3,'同一工作台内仍需去重');
+  assert.equal(await js("window.saved.stacks.filter(s=>s.archived && s.files.length===1).length"),5);
+  await click('.detail-modal .modal-close');
+  // 老订单恢复时路径与工作台重合，卡片首个文件以外的重复也要提示。
+  await click('.scope-tabs button:last-child');
+  await click('.record-scope button:last-child');
+  await js("document.querySelectorAll('.archive-restore')[1].click()");
+  await delay(300);
+  assert.equal(await rows(),2);
+  assert.equal(await js("document.querySelectorAll('.stack-card .chip-danger').length"),2);
+  await js("window.pickPath='6';document.querySelector('.stack-card.active').dispatchEvent(new MouseEvent('dblclick',{bubbles:true}))");
+  await delay(200);
+  await click('.detail-modal [title="添加文件"]');
+  assert.ok(await js("document.body.innerText.includes('也在其他堆叠中')"));
+  await click('.detail-modal [title="添加文件"]');
+  await delay(500);
+  const copies = await js("window.saved.stacks.filter(s=>!s.archived).flatMap(s=>s.files.filter(f=>f.path==='6'))");
+  assert.equal(copies.length,2);
+  assert.notEqual(copies[0].id,copies[1].id);
+  assert.deepEqual(copies.map(f=>f.printed),[0,0]);
+  await click('.detail-modal .modal-close');
+  await click('.stack-card.active .archive-restore');
+  assert.equal(await rows(),1);
+  assert.equal(await js("document.querySelectorAll('.stack-card .chip-danger').length"),0);
+  await js("window.dispatchEvent(new KeyboardEvent('keydown',{key:'z',ctrlKey:true}))");
+  await delay(220);
+  assert.equal(await rows(),2);
+  assert.equal(await js("document.querySelectorAll('.stack-card .chip-danger').length"),2);
+  // 确认期间监听目录向原堆叠追加文件，不能按旧快照清空。
+  await click('.clear-workbench');
+  await js('window.watchFiles([1])');
+  await delay(100);
+  await click('.btn-danger');
+  assert.equal(await rows(),2);
+  assert.ok(await js("!document.querySelector('.batch-undo')"));
+  await click('.clear-workbench');
+  await click('.btn-danger');
+  assert.equal(await rows(),0);
+  // 同一路径被新 PDF 覆盖，撤回后旧订单与新订单的页数必须独立。
+  await js('window.replacePdf(4)');
+  await delay(250);
+  await click('.batch-undo button');
+  await delay(900);
+  assert.equal(await rows(),3);
+  const versions=await js("window.saved.stacks.filter(s=>!s.archived).flatMap(s=>s.files.filter(f=>f.path==='4').map(f=>f.pages))");
+  assert.deepEqual(versions,[2,1,1]);
+  assert.equal(await js("new Set(window.saved.stacks.filter(s=>!s.archived).map(s=>s.title)).size"),3);
+  assert.deepEqual(errors,[]);
   win.destroy();
   console.log('Desktop layout, PDF previews, filter counts and navigation passed.');
 }

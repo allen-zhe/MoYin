@@ -21,15 +21,18 @@ export function restoreOrder(stacks, id, time) {
   return stacks.map((s) => {
     if (s.id !== id || !s.archived) return s;
     const title = s.source === 'receive' ? s.title : availableTitle(stacks, s.title);
-    return { ...s, title, archived: false, updatedAt: time };
+    const { batchArchivedAt, ...rest } = s;
+    // 恢复旧批次不等于新文件入单，防止监听器续接到历史顾客。
+    return { ...rest, ...(s.source === 'watch' ? { watchClosed: true } : {}), title, archived: false, updatedAt: time };
   });
 }
 
 // 自动整理只续接尚未分配、尚未打印的散客批次，避免把下一位顾客的文件混入旧单。
 export function canAppendWatch(s, now) {
-  return s.source === 'watch' && !s.archived && !s.printedAt && !s.memberLinked &&
+  return s.source === 'watch' && !s.watchClosed && !s.archived && !s.printedAt && !s.memberLinked &&
+    s.frozenAmount == null && !s.settledAmount && (!s.payment || s.payment === 'none') &&
     !s.customerId && (!s.customer || s.customer === '散客') &&
-    now - (s.updatedAt || 0) < 10 * 60 * 1000 && !(s.files || []).some((f) => f.printed > 0);
+    now >= (s.watchAddedAt ?? s.updatedAt) && now - (s.watchAddedAt ?? s.updatedAt) < 10 * 60 * 1000 && !(s.files || []).some((f) => f.printed > 0);
 }
 
 // 姓名和会员选择作为下单时的快照。删除常客或同名的手机来单都不应改变历史订单。
@@ -50,4 +53,112 @@ export function changeCustomer(state, target, { add, removeId, selection }) {
 
 export function clearedQuick(quick) {
   return { ...quick, ...customerFields(null), amount: 0, count: 0, items: [], printedAt: 0 };
+}
+
+// 只丢弃本地草稿，保留手机来单、打印回执和关联流水（含退款）。
+export function planCloseAll({ stacks, payments = [] }) {
+  const linked = new Set(payments.map((p) => p.stackId).filter(Boolean));
+  const active = stacks.filter((s) => !s.archived);
+  const archive = new Set();
+  for (const s of active) {
+    if (s.source === 'receive' || s.receiveOrder || s.printedAt || s.frozenAmount != null ||
+        s.settledAmount || linked.has(s.id) || (s.payment && s.payment !== 'none') ||
+        s.files?.some((f) => f.printed > 0)) archive.add(s.id);
+  }
+  return { active, archive, order: new Map(stacks.map((s, i) => [s.id, i])) };
+}
+
+// 确认期间监听目录可能追加文件。只处理仍与弹窗快照一致的堆叠。
+export function closeAll(stacks, batch) {
+  const targets = new Set(batch.active);
+  return stacks.flatMap((s) => {
+    if (!targets.has(s)) return [s];
+    return batch.archive.has(s.id) ? [{ ...s, archived: true, batchArchivedAt: batch.time, updatedAt: batch.time }] : [];
+  });
+}
+
+// 按 ID 合并，避免整份快照覆盖撤回期间的新单、收款和序号占用。
+export function undoCloseAll(stacks, batch) {
+  const current = new Map(stacks.map((s) => [s.id, s]));
+  const result = stacks.slice();
+  const restoring = [];
+  for (const original of batch.active) {
+    const existing = current.get(original.id);
+    if (batch.archive.has(original.id)) {
+      // 登记收款会修改 updatedAt，按归档批次识别，保留新流水和时间。
+      if (!existing?.archived || existing.batchArchivedAt !== batch.time) continue;
+      const { batchArchivedAt, ...rest } = existing;
+      restoring.push({ ...rest, archived: false,
+        updatedAt: existing.updatedAt === batch.time ? original.updatedAt : existing.updatedAt });
+    } else if (!existing) restoring.push(original);
+  }
+  const reserved = result.filter((s) => !s.archived);
+  for (const s of restoring) {
+    const title = s.source === 'receive' ? s.title : availableTitle(reserved, s.title);
+    const next = title === s.title ? s : { ...s, title };
+    reserved.push(next);
+    if (current.has(s.id)) result[result.indexOf(current.get(s.id))] = next;
+    else result.push(next);
+  }
+  // 新到的订单仍在最前，原有堆叠按清空前的顺序复位，保持自动整理批次顺序。
+  return result.sort((a, b) => (batch.order.get(a.id) ?? -1) - (batch.order.get(b.id) ?? -1));
+}
+
+// 自动整理只续接最近建立的监听批次，不能跳过已分配的新单去找更早的散客。
+export function watchTarget(stacks, payments, now) {
+  const latest = stacks.find((s) => s.source === 'watch');
+  if (!latest || !canAppendWatch(latest, now) || payments?.some((p) => p.stackId === latest.id)) return null;
+  return latest;
+}
+
+// Windows 路径大小写和分隔符差异不产生新文件。保留原路径供文件系统使用。
+function pathKey(file) {
+  return String(file.path || '').replaceAll('\\', '/').toLowerCase();
+}
+
+// 监听器可能反复报告同一个文件，需要在整个工作台去重。
+// 手动添加仅对目标堆叠去重，其他堆叠的文件可复用，每次由 statFiles 生成独立 ID。
+export function freshWorkbenchFiles(stacks, files) {
+  const paths = new Set();
+  for (const stack of stacks) {
+    if (!stack.archived) for (const file of stack.files || []) paths.add(pathKey(file));
+  }
+  return files.filter((file) => {
+    const key = pathKey(file);
+    if (!key || paths.has(key)) return false;
+    paths.add(key);
+    return true;
+  });
+}
+
+export function sharedFileCount(stacks, files, targetId) {
+  const keys = new Set(files.map(pathKey));
+  const total = keys.size;
+  for (const stack of stacks) {
+    if (stack.archived || stack.id === targetId) continue;
+    for (const file of stack.files || []) keys.delete(pathKey(file));
+    if (!keys.size) break;
+  }
+  return total - keys.size;
+}
+
+// 以堆叠为单位统计，两个不同目录下的同名文件与同一路径分开提示。
+export function duplicateHints(stacks) {
+  const first = new Map();
+  const hints = new Map();
+  for (const s of stacks) {
+    if (s.archived) continue;
+    for (const f of s.files || []) {
+      const name = String(f.name || '').toLowerCase();
+      for (const [key, label] of [['p:' + pathKey(f), '重复'], ['n:' + name, '同名']]) {
+        if (key.length === 2) continue;
+        const other = first.get(key);
+        if (!other) first.set(key, s.id);
+        else if (other !== s.id) {
+          for (const id of [other, s.id]) if (label === '重复' || !hints.has(id)) hints.set(id, label);
+        }
+      }
+    }
+  }
+  return hints;
 }

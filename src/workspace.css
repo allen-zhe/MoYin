@@ -212,3 +212,21 @@
   .quick-head { margin-bottom:9px; }
   .quick-copies { padding:8px 0; }
 }
+
+.record-scope, .record-scope > div, .record-scope button, .clear-workbench, .batch-undo, .batch-undo button {
+  display:flex; align-items:center; gap:6px;
+}
+.record-scope { justify-content:space-between; margin-bottom:14px; color:#586882; font-size:12px; }
+.record-scope > div { border-radius:13px; padding:3px; background:var(--accent-wash); gap:2px; }
+.record-scope button, .clear-workbench, .batch-undo button {
+  border:0; background:transparent; color:inherit; padding:6px 10px; font-size:12px; border-radius:10px;
+}
+.record-scope button[aria-pressed=true] { background:white; color:var(--accent-dark); font-weight:600; box-shadow:0 2px 5px #172d551a; }
+.order-location { font-weight:500; font-style:normal; font-size:11px; padding:3px 6px; border-radius:6px; margin-right:6px; color:#54647b; background:#eef1f6; }
+.order-location.current { background:var(--accent-wash); color:var(--accent-dark); }
+.clear-workbench:hover:enabled { background:#fff0ee; color:#b42c23; }
+.clear-workbench:disabled { opacity:.5; cursor:default; }
+.batch-undo { position:fixed; bottom:16px; left:50%; transform:translateX(-50%); z-index:40; padding:4px 6px 4px 16px; background:#202c42; color:white; border-radius:14px; box-shadow:0 5px 20px #18284233; font-size:12px; }
+.batch-undo button { color:#bedaff; font-weight:600; }
+.batch-undo button:hover { background:#ffffff1f; }
+@container (max-width:450px) { .record-scope > span { display:none; } }

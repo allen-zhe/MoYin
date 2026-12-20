@@ -69,7 +69,7 @@ npm run dist
 只预览界面（不会安装任何文件）：
 
 ```powershell
-build\MoPrint.InstallerUI.exe --preview D:\temp\moprint-installer-preview --ignore-installed --version 1.5.13
+build\MoPrint.InstallerUI.exe --preview D:\temp\moprint-installer-preview --ignore-installed --version 1.5.14
 ```
 
 镜像会生成欢迎、协议、勾选协议、安装选项、安装进度、完成、卸载确认、卸载进度、卸载完成九张 PNG。

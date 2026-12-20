@@ -93,6 +93,9 @@ try {
   for (const patch of [{ preview: true }, { simulated: true }, { pageRange: '1' }, { state: 'partial' }, { kind: 'impose' }]) {
     await cleanupReceived({ ...state, tasks: [{ ...task, ...patch }] }, task.id, trash);
   }
+  const shared = { id: 'copy', archived: true, files: [{ id:'second', path: files[0].path.toUpperCase() }] };
+  const sharedState = { ...state, stacks:[{...state.stacks[0],files:[files[0]]},shared] };
+  assert.deepEqual(await cleanupReceived(sharedState, task.id, trash), { removed: [], kept: 1 });
   assert.deepEqual(calls, []);
   assert.deepEqual(await cleanupReceived(state, task.id, trash), { removed: ['original'], kept: 3 });
   assert.deepEqual(calls, ['original.txt', 'blocked.txt']);

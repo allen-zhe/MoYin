@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react';
 import { FileText, Image as ImageIcon, FileWarning } from 'lucide-react';
-import { renderPdfThumb, isImage, toLocalUrl } from '../lib/pdf.js';
+import { fileRevision, renderPdfThumb, isImage, toLocalUrl } from '../lib/pdf.js';
 import { fileExtLabel } from '../lib/format.js';
 
 export function FileThumb({ file, width = 320, className = '', fit = 'contain' }) {
   const [src, setSrc] = useState('');
   const [failed, setFailed] = useState(false);
+  const revision = fileRevision(file);
   const ext = String(file?.ext || '').toLowerCase();
 
   useEffect(() => {
@@ -18,13 +19,13 @@ export function FileThumb({ file, width = 320, className = '', fit = 'contain' }
       return undefined;
     }
     if (ext === 'pdf' || file.convertedPdf) {
-      renderPdfThumb(file.convertedPdf || file.path, width)
+      renderPdfThumb(file.convertedPdf || file.path, width, revision)
         .then((url) => { if (!cancelled) setSrc(url); })
         .catch(() => { if (!cancelled) setFailed(true); });
       return () => { cancelled = true; };
     }
     return undefined;
-  }, [file?.path, ext, width]);
+  }, [file?.path, file?.convertedPdf, revision, ext, width]);
 
   if (src && !failed) {
     return (

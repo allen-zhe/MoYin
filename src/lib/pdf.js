@@ -15,35 +15,40 @@ async function readBytes(path) {
   return new Uint8Array(bytes);
 }
 
-async function loadDoc(path) {
-  if (docCache.has(path)) return docCache.get(path);
-  const data = await readBytes(path);
-  const task = pdfjsLib.getDocument({ data, isEvalSupported: false, useSystemFonts: true });
-  const promise = task.promise;
-  docCache.set(path, promise);
+// 同一路径可能被新 PDF 覆盖。元数据不全的旧记录按文件 ID 隔离。
+export function fileRevision(file) {
+  return file?.mtime != null ? String(file.mtime) + ':' + file.size : (file?.id || '');
+}
+
+async function loadDoc(path, revision) {
+  const key = JSON.stringify([path, revision]);
+  if (docCache.has(key)) return docCache.get(key);
+  const promise = readBytes(path).then((data) =>
+    pdfjsLib.getDocument({ data, isEvalSupported: false, useSystemFonts: true }).promise);
+  docCache.set(key, promise);
   try {
     const doc = await promise;
     if (docCache.size > 10) {
       const first = docCache.keys().next().value;
-      if (first !== path) docCache.delete(first);
+      if (first !== key) docCache.delete(first);
     }
     return doc;
   } catch (err) {
-    docCache.delete(path);
+    docCache.delete(key);
     throw err;
   }
 }
 
-export async function getPdfPageCount(path) {
-  const doc = await loadDoc(path);
+export async function getPdfPageCount(path, revision = '') {
+  const doc = await loadDoc(path, revision);
   return doc.numPages;
 }
 
-export async function renderPdfThumb(path, width = 300) {
-  const key = `${path}:${width}`;
+export async function renderPdfThumb(path, width = 300, revision = '') {
+  const key = JSON.stringify([path, revision, width]);
   if (thumbCache.has(key)) return thumbCache.get(key);
   const task = (async () => {
-    const doc = await loadDoc(path);
+    const doc = await loadDoc(path, revision);
     const page = await doc.getPage(1);
     const base = page.getViewport({ scale: 1 });
     const scale = width / base.width;
@@ -58,6 +63,7 @@ export async function renderPdfThumb(path, width = 300) {
     return canvas.toDataURL('image/jpeg', 0.86);
   })();
   thumbCache.set(key, task);
+  if (thumbCache.size > 120) thumbCache.delete(thumbCache.keys().next().value);
   try {
     return await task;
   } catch (err) {
@@ -104,8 +110,8 @@ async function renderPdfPage(doc, pageNo, dpi) {
   return { page: pageNo, dataUrl, width: base.width, height: base.height, blank: analysis.blank, coverage: analysis.coverage };
 }
 
-export async function renderPdfPages(path, { dpi = 300, range = '', onPage } = {}) {
-  const doc = await loadDoc(path);
+export async function renderPdfPages(path, { revision = '', dpi = 300, range = '', onPage } = {}) {
+  const doc = await loadDoc(path, revision);
   const pages = parsePageRange(range, doc.numPages);
   if (!pages.length) return [];
   const out = new Array(pages.length);
@@ -120,7 +126,7 @@ export async function renderPdfPages(path, { dpi = 300, range = '', onPage } = {
       cursor += 1;
       if (i >= pages.length) return;
       const pageNo = pages[i];
-      const key = `${path}|${dpi}|${pageNo}`;
+      const key = JSON.stringify([path, revision, dpi, pageNo]);
       let result = pageCache.get(key);
       if (!result) {
         result = await renderPdfPage(doc, pageNo, dpi);
@@ -170,8 +176,8 @@ export function analyzeCanvas(canvas) {
   }
 }
 
-export async function renderImagePage(path, dpi = 300) {
-  const key = `${path}|img|${dpi}`;
+export async function renderImagePage(path, dpi = 300, revision = '') {
+  const key = JSON.stringify([path, revision, dpi]);
   if (pageCache.has(key)) return pageCache.get(key);
   const url = toLocalUrl(path);
   const img = await loadImage(url);

@@ -150,7 +150,7 @@ export function AppSettings({ open, settings, receive, initialAnchor, priceUnloc
                 </div>
               </Row>
               <h4>堆叠显示</h4>
-              <Row label="重复文件标红" hint="同一文件路径或同名文件在其他堆叠中出现时标红"><Toggle checked={settings.duplicateHighlight} onChange={(v) => update({ duplicateHighlight: v })} label="重复文件标红" /></Row>
+              <Row label="重复文件标红" hint="仅检查工作台中的相同路径或同名文件，忽略已归档订单"><Toggle checked={settings.duplicateHighlight} onChange={(v) => update({ duplicateHighlight: v })} label="重复文件标红" /></Row>
               <h4>输出质量</h4>
               <Row label="PDF / 图片渲染分辨率" hint="自动：文档 300 DPI、照片 600 DPI，兼顾速度与清晰度">
                 <Select value={String(settings.pdfDpi || 300)} onChange={(e) => update({ pdfDpi: e.target.value === 'auto' ? 'auto' : Number(e.target.value) })} className="quality-select">

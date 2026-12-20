@@ -15,19 +15,18 @@ function Collection({ stack, onPaid }) {
   return <span className="chip chip-ok"><CheckCircle2 size={12} /> 已收款</span>;
 }
 
-export function ArchiveList({ stacks, onOpen, onContextMenu, onRestore, onPaid }) {
-  if (!stacks.length) return <div className="archive-empty">当前条件下没有归档订单</div>;
+export function OrderList({ stacks, onOpen, onContextMenu, onRestore, onLocate, onPaid }) {
   return (
     <div className="archive-list">
       {stacks.map((s) => (
         <article className="archive-row" key={s.id} onContextMenu={(e) => onContextMenu(e, s.id)}>
           <button className="archive-order" onClick={() => onOpen(s.id)} title="查看订单详情">
-            <span><b>{s.title}</b><small>{orderNumber(s)} · {formatDate(s.createdAt)}</small></span>
+            <span><i className={s.archived ? 'order-location' : 'order-location current'}>{s.archived ? '已归档' : '工作台'}</i><b>{s.title}</b><small>{orderNumber(s)} · {formatDate(s.createdAt)}</small></span>
             <span>{s.customer || '散客'}<small>{s.files?.[0]?.name || '无留存文件'}</small></span>
           </button>
           <span className="archive-price">{money(s.frozenAmount || 0)}<small>订单总额</small></span>
           <div className="archive-payment"><Collection stack={s} onPaid={onPaid} /></div>
-          <button className="archive-restore" onClick={(e) => { if (e.detail < 2) onRestore(s.id); }}>恢复</button>
+          <button className="archive-restore" onClick={(e) => { if (e.detail < 2) (s.archived ? onRestore : onLocate)(s.id); }}>{s.archived ? '恢复' : '定位'}</button>
           <button className="stack-more" aria-label="更多操作" onClick={(e) => onContextMenu(e, s.id)}><MoreHorizontal size={16} /></button>
         </article>
       ))}
@@ -106,7 +105,7 @@ export function StackCard({ stack, active, onCustomer, onPaid, onArchive, item, 
             {stack.receiveOrder?.note && <span className="chip chip-warn" title={stack.receiveOrder.note}>留言</span>}
             {printState === 'unprinted' ? <span className="chip chip-warn"><FileText size={11} /> 未打印</span> : null}
             {printState === 'partial' ? <span className="chip chip-warn">部分打印</span> : null}
-            {duplicate ? <span className="chip chip-danger"><AlertTriangle size={11} /> 重复</span> : null}
+            {duplicate ? <span className="chip chip-danger"><AlertTriangle size={11} /> {duplicate}</span> : null}
             {stack.archived ? <span className="chip">已归档</span> : null}
           </div>
         </>
