@@ -65,10 +65,19 @@ async function run() {
       payment:printed?(i===4?'paid':'unpaid'):'none',frozenAmount:printed?12.5:null,
       files:[{id:'f'+i,path:String(i),name:(i>=6?'归档-':'')+names[i%6]+'.pdf',ext:'pdf',pages:1,printed:printed?1:0}]};
   });
+  if(process.argv.includes('--tickets')){
+    Object.assign(state.settings,{autoLabel:true,labelFollow:true,labelPaid:true,labelPrice:.2,simulatePrint:false});
+    for(const item of state.schemes[0].items) if(item.color==='color') item.printer='Studio Color';
+    const first=state.stacks[0];
+    first.source='receive';
+    first.receiveOrder={note:'测试'};
+    first.files=[first.files[0],state.stacks[1].files[0]].map((f,i)=>({...f,id:'sel'+i,
+      requestedPaper:'A4',requestedColor:i?'color':'mono',requestedDuplex:'simplex',requestedCopies:i+1}));
+  }
   const index=path.resolve('dist/index.html');
   const preview=path.join(root,'test.html');
   const mock=`<base href="${pathToFileURL(index).href}"><script>
-    const fixture = ${JSON.stringify({state,printers:[printer],version:require('../package.json').version,simulate:true})};
+    const fixture = ${JSON.stringify({state,printers:process.argv.includes('--tickets')?[printer,{name:'Studio Color',displayName:'Studio Color'}]:[printer],version:require('../package.json').version,simulate:!process.argv.includes('--tickets')})};
     const files=${JSON.stringify(pdf)};
     let nextId = 0;
     const reused = i => ({...fixture.state.stacks[i].files[0], id:'again'+(++nextId), printed:0});
@@ -77,7 +86,11 @@ async function run() {
       fixture.state.stacks[i].files[0] = {...fixture.state.stacks[i].files[0],mtime:12345,pages:null};
       window.watchFiles([i]);
     };
+    if(location.search==='?archive') Object.assign(fixture.state.settings,{labelOrder:'last',autoArchive:true});
+    window.sent=[];
     window.cloudPrint = new Proxy({
+      printImages:async j=>{window.sent.push([j.deviceName,j.copies,j.color]);return {ok:true,printer:j.deviceName}},
+      printHtml:async j=>{window.sent.push([j.deviceName,j.copies,j.color,j.html.includes('采购合同')]);return {ok:true,printer:j.deviceName}},
       onWatcherFiles:fn=>{window.watchFiles=ids=>fn(ids.map(reused));return ()=>{}},
       pickFiles:async()=>[window.pickPath || '4'],statFiles:async paths=>paths.map(p=>reused(Number(p))),
       init:async()=>fixture,window:{isMaximized:async()=>false},saveState:async(value)=>{window.saved=value;return {}},
@@ -105,6 +118,58 @@ async function run() {
   for(let i=0;i<60&&!await js("document.querySelectorAll('.stack-preview img').length===6");i++)await delay(100);
   await wc.insertCSS('* { transition-duration:0s !important; }');
   await snap('workbench');
+  if(process.argv.includes('--tickets')){
+    await js("[...document.querySelectorAll('button')].find(b=>b.textContent==='订单页与标签').click()");
+    await snap('settings-ticket');
+    assert.ok(await js("document.querySelector('.ticket-preview iframe').srcdoc.includes('文件名称')"));
+    await js("document.querySelector('.label-settings-modal button').click()");
+    await delay(300);
+    await js("document.querySelector('.stack-card').dispatchEvent(new MouseEvent('dblclick',{bubbles:true}))");
+    await snap('file-options');
+    await click('.detail-file');
+    await js("[...document.querySelectorAll('.tool-chip')].find(b=>b.textContent.includes('所选订单页')).click()");
+    await snap('selection');
+    const html=await js("document.querySelector('.ticket-preview iframe').srcdoc");
+    assert.ok(html.includes('采购合同') && !html.includes('品牌视觉提案'));
+    await win.loadFile(preview);
+    await delay(1100);
+    await js("[...document.querySelectorAll('.stack-card button')].find(b=>b.textContent==='一键打印').click()");
+    await delay(2500);
+    assert.deepEqual(await js('window.sent'),[['Studio A4',1,false,true],['Studio A4',1,false],['Studio Color',2,true]]);
+    const checkPrinted=async expected=>{
+      await click('.status-tabs button:nth-child(3)');
+      assert.equal(await js("Number(document.querySelector('.status-tabs button:nth-child(3) em').textContent)"),expected);
+      assert.equal(await js("document.querySelectorAll('.stack-card.is-printed').length"),expected);
+      assert.equal(await js("document.querySelectorAll('.stack-card').length"),expected);
+    };
+    await checkPrinted(3);
+    await snap('printed-first');
+    const rerun=async setup=>{
+      await win.loadFile(preview,setup==='archive'?{search:'?archive'}:{});
+      await delay(1000);
+      if(setup!=='archive')await js(setup+';void 0');
+      await js("[...document.querySelectorAll('.stack-card button')].find(b=>b.textContent==='一键打印').click()");
+      await delay(2000);
+    };
+    assert.equal(await js('window.saved.stacks.find(s=>s.source==="receive").frozenAmount'),5.2);
+    assert.deepEqual(errors,[]);
+    await rerun("archive");
+    assert.deepEqual(await js('window.sent'),[['Studio A4',1,false],['Studio Color',2,true],['Studio Color',1,false,true]]);
+    await checkPrinted(2);
+    await click('.archived-printed');
+    assert.equal(await js("document.querySelectorAll('.archive-row').length"),4);
+    await rerun("window.cloudPrint.printHtml=async()=>({ok:false,error:'test'})");
+    assert.deepEqual(await js('window.sent'),[]);
+    await checkPrinted(2);
+    await rerun("const send=window.cloudPrint.printImages;window.cloudPrint.printImages=j=>j.color?Promise.resolve({ok:false,error:'test'}):send(j)");
+    await checkPrinted(2);
+    await click('.status-tabs button:nth-child(4)');
+    assert.equal(await js("document.querySelectorAll('.stack-card').length"),1);
+    await snap('printed-partial');
+    console.log('Mixed devices, copies, auto sheet and fee passed');
+    win.destroy();
+    return;
+  }
   assert.equal(await js("document.querySelectorAll('.stack-preview img').length"),6);
   for(const [scope,expected] of [[1,[6,4,2,1,1]],[2,[9,4,5,4,1]],[2,[3,0,3,3,0]]]){
     await click('.scope-tabs button:nth-child('+scope+')');
@@ -122,6 +187,16 @@ async function run() {
   win.setContentSize(1120,720);
   await click('.scope-tabs button:first-child');
   await snap('narrow');
+  await click('.view-switch button:last-child');
+  assert.equal(await js("document.querySelectorAll('.stack-list .stack-card').length"),6);
+  await snap('list');
+  const assertRowsFit = async () => assert.ok(await js("[...document.querySelectorAll('.stack-list .stack-card')].every(card=>card.scrollHeight<=card.clientHeight+2 && card.querySelector('.stack-actions').getBoundingClientRect().bottom<=card.getBoundingClientRect().bottom+1)"),'list row overflow');
+  await assertRowsFit();
+  win.setContentSize(1440,940);
+  await snap('list-wide');
+  await assertRowsFit();
+  win.setContentSize(1120,720);
+  await click('.view-switch button:first-child');
   await click('.toolbar .sort-select .pill-trigger');
   await click('.sort-select li:last-child [role=option]');
   assert.equal(await js("document.querySelector('.sort-select .pill-value').textContent"),'按大小');
@@ -131,6 +206,15 @@ async function run() {
   await click('.sidebar > button:nth-last-child(2)');
   assert.ok(await js("!!document.querySelector('.app-settings-modal')"));
   await snap('settings');
+  await js("[...document.querySelectorAll('.settings-nav button')].find(b=>b.textContent==='打印与归档').click()");
+  await delay(180);
+  const pdfMode = '[aria-label="PDF 作为图片打印"]';
+  assert.equal(await js("document.querySelector('[aria-label=\"PDF 作为图片打印\"]').ariaChecked"),'false');
+  await snap('pdf-native');
+  await click(pdfMode);
+  await delay(450);
+  assert.equal(await js('window.saved.settings.pdfAsImage'),true);
+  await click(pdfMode);
   await js("[...document.querySelectorAll('.settings-nav button')].find(b=>b.textContent==='外观与配色').click()");
   await delay(180);
   const accent = () => js("document.querySelector('.app-shell').style.getPropertyValue('--accent')");

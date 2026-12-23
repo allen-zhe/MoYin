@@ -11,7 +11,7 @@ import { money, uid } from './lib/format.js';
 import { printCost, runBatches } from './lib/printRun.js';
 import { withVirtualPrinter } from './lib/virtualPrinter.js';
 import { validateItem } from './lib/printerCaps.js';
-import { labelDataForStack, labelPageHtml, makeQr } from './lib/label.js';
+import { rowFor } from './lib/orderSheet.js';
 
 export function QuickApp() {
   const [customers, setCustomers] = useState([]);
@@ -79,7 +79,7 @@ export function QuickApp() {
     try {
       const batches = shouldMergePrint(files) ? [files] : files.map((f) => [f]);
       const run = await runBatches(batches, (batch) => preparePrint(batch, item, {
-        copies, dpi: stateRef.current.settings.pdfDpi || 300,
+        copies, pdfAsImage: stateRef.current.settings.pdfAsImage, dpi: stateRef.current.settings.pdfDpi || 300,
         onProgress: (p) => setPrinting((prev) => prev?.jobId === jobId ? ({ ...prev, ...p }) : prev),
       }), (prepared, i) => {
         setPrinting({ percent: 82, stage: 'spooling', title: `正在发送 ${i + 1}/${batches.length}` });
@@ -92,7 +92,7 @@ export function QuickApp() {
       if (run.paths.length) notify('已保存检查 PDF ' + run.paths.length + ' 个，未计费', 'success');
       if (!run.sent.length || run.result.virtual) { setPrinting(null); return; }
       const { amount } = printCost(run.pages, item, copies);
-      const added = run.sent.map((f) => ({ name: f.name, pages: f.printedPages * copies }));
+      const added = run.sent.map((f) => ({ name:f.name,pages:f.printedPages * copies,lastTicket:rowFor(f,item,copies,f.printedPages),printer:run.result.printer }));
       setQuick((prev) => ({
         ...prev, amount: Math.round((prev.amount + amount) * 100) / 100,
         count: prev.count + added.length, items: [...(prev.items || []), ...added],
@@ -110,28 +110,7 @@ export function QuickApp() {
 
   async function printLabel() {
     if (!quick.amount && !quick.count) return notify('当前没有可打印的快捷订单', 'warn');
-    const item = items[0];
-    const stack = {
-      id: uid('quick_'), title: '快捷打印', customer: quick.customer,
-      files: (quick.items || []).map((x, i) => ({ id: `q_${i}`, name: x.name, pages: x.pages || 1, size: 0 })),
-      frozenAmount: quick.amount, payment: 'unpaid', printedAt: Date.now(),
-    };
-    const settings = stateRef.current.settings;
-    const labelData = labelDataForStack(stack, item, settings);
-    const qr = await makeQr(labelData, 300);
-    const paper = settings.labelPaper === 'auto' ? 'A4' : settings.labelPaper;
-    const pageSize = paper === 'custom' ? { width: settings.labelWidth, height: settings.labelHeight } : paper;
-    const html = labelPageHtml(labelData, qr, { ...settings, labelPaper: paper }, settings.labelPosition);
-    const result = await window.cloudPrint.printHtml({
-      html, jobId: uid('t_'), deviceName: settings.labelPrinter || '', color: false, copies: 1,
-      item: { paper, duplex: 'simplex' }, pageSize, landscape: settings.labelOrientation === 'landscape',
-      simulate: settings.simulatePrint,
-    });
-    if (result.ok) {
-      setQuick(clearedQuick);
-      await window.cloudPrint.notifyQuickCleared?.();
-      notify('取件标签已打印');
-    } else notify(result.error || '标签打印失败', 'error');
+    window.cloudPrint.requestQuickLabel();
   }
 
   if (!data) {

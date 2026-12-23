@@ -20,3 +20,6 @@ build/InstallerUiBuildInfo.cs
 *.key
 *.pfx
 *.p12
+
+build/pdfium-8206/
+build/pdfium.dll

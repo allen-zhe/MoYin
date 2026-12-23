@@ -5,6 +5,10 @@ import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = workerUrl;
 
+// 方正、旧期刊等 PDF 常用 GBK-EUC-H 等预定义 CMap。没有映射时仅靠系统字体无法识别汉字。
+const pdfAssets = new URL(location.protocol === 'file:' ? './pdfjs/' : '/node_modules/pdfjs-dist/', document.baseURI);
+
+
 const docCache = new Map();
 const thumbCache = new Map();
 
@@ -24,7 +28,12 @@ async function loadDoc(path, revision) {
   const key = JSON.stringify([path, revision]);
   if (docCache.has(key)) return docCache.get(key);
   const promise = readBytes(path).then((data) =>
-    pdfjsLib.getDocument({ data, isEvalSupported: false, useSystemFonts: true }).promise);
+    pdfjsLib.getDocument({
+      data, isEvalSupported: false, useSystemFonts: true,
+      cMapUrl: new URL('cmaps/', pdfAssets).href, cMapPacked: true,
+      standardFontDataUrl: new URL('standard_fonts/', pdfAssets).href,
+      useWorkerFetch: false,
+    }).promise);
   docCache.set(key, promise);
   try {
     const doc = await promise;
@@ -91,6 +100,30 @@ function rememberPage(key, result) {
     pageCacheChars -= first?.dataUrl?.length || 0;
     pageCache.delete(firstKey);
   }
+}
+
+// 普通 PDF 只读取纸张尺寸和页序。只有主动跳空白页才绘制小样，小样不会送印。
+export async function preparePdfPages(file, range, skipBlank, onPage) {
+  const doc = await loadDoc(file.path, fileRevision(file));
+  const numbers = parsePageRange(range, doc.numPages);
+  const pages = [];
+  for (const number of numbers) {
+    const page = await doc.getPage(number);
+    const { width, height } = page.getViewport({ scale: 1 });
+    const info = { width, height, pdf: { path: file.path, page: number, size: file.size, mtime: file.mtime } };
+    if (skipBlank) {
+      const viewport = page.getViewport({ scale: 512 / Math.max(width, height) });
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, Math.ceil(viewport.width));
+      canvas.height = Math.max(1, Math.ceil(viewport.height));
+      const ctx = canvas.getContext('2d', { alpha:false, willReadFrequently:true });
+      await page.render({ canvasContext:ctx, viewport, background:'#ffffff' }).promise;
+      Object.assign(info, analyzeCanvas(canvas));
+    }
+    pages.push(info);
+    onPage?.(pages.length, numbers.length);
+  }
+  return pages;
 }
 
 async function renderPdfPage(doc, pageNo, dpi) {

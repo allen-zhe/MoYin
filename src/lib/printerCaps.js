@@ -52,7 +52,8 @@ export function choosePrinter(item, printers) {
   // Never choose a printer that cannot feed the requested paper if any
   // capable printer exists. This keeps A3 jobs off A4-only mono printers.
   const paperPool = candidates.filter(paperOk);
-  const pool = paperPool.length ? paperPool : candidates;
+  const pool = paperPool.filter(p => duplexOk(p) && (item.color !== 'color' || p.capabilities.supportsColor));
+  if (!pool.length) return '';
   const exactColor = pool.filter(colorOk);
   const colorFallback = pool.filter((p) => !!p.capabilities.supportsColor);
   const source = exactColor.length ? exactColor : (colorFallback.length ? colorFallback : pool);
@@ -81,7 +82,13 @@ export function printerFor(printers, name) {
   return printers.find((p) => p.isDefault) || printers[0];
 }
 
+// WF-3720 通用驱动枚举了 A2/A3 等虚拟表单，实际进纸宽度只有 216mm。
+function limitedWidth(printer) {
+  return /\bWF[- ]?3720\b/i.test([printer?.name,printer?.displayName,printer?.driverName].join(' '));
+}
+
 export function supportsPaper(printer, paper) {
+  if (limitedWidth(printer) && ['A2','A3'].includes(String(paper).toUpperCase())) return false;
   const caps = printer?.capabilities;
   if (!caps || !Array.isArray(caps.papers) || !caps.papers.length) return true;
   return caps.papers.some((p) => paperMatches(p, paper));
@@ -91,7 +98,7 @@ export function maxPaperName(printer) {
   const caps = printer?.capabilities;
   if (!caps?.papers?.length) return '';
   for (const label of ['A3', 'A4', 'A5']) {
-    if (caps.papers.some((p) => paperMatches(p, label))) return label;
+    if (supportsPaper(printer, label)) return label;
   }
   let best = caps.papers[0];
   for (const p of caps.papers) {
@@ -117,6 +124,11 @@ export function validateItem(item, printers) {
   const printer = explicit || printerFor(printers, item?.printer);
   const caps = printer?.capabilities;
   if (!printer) return { ok: false, error: '没有可用的打印机。' };
+  if (!supportsPaper(printer, item.paper)) {
+    const issues = [item.paper + ' 超出纸张范围'];
+    if (item.color === 'color' && caps?.supportsColor === false) issues.push('黑白机无法彩印');
+    return { ok:false, printer, error: (printer.displayName || printer.name) + '：' + issues.join('，') + '。请选择其他设备。' };
+  }
   if (!caps) return { ok: true, printer, unknown: true };
 
   if (item.color === 'color' && !caps.supportsColor) {
@@ -129,19 +141,14 @@ export function validateItem(item, printers) {
   if (item.duplex && item.duplex !== 'simplex' && !caps.canDuplex) {
     return { ok: false, printer, error: `打印机「${printer.displayName}」不支持自动双面。` };
   }
-  if (!supportsPaper(printer, item.paper)) {
-    const max = maxPaperName(printer);
-    return {
-      ok: false,
-      printer,
-      error: `打印机「${printer.displayName}」不支持 ${item.paper}${max ? `（${max}）` : ''}。请更换打印机或纸张。`,
-    };
-  }
   return { ok: true, printer };
 }
 
 export function validateLabelPaper(printers, printerName, paper, width, height) {
+  if (paper==='custom' && !(Number(width)>=10 && Number(height)>=10)) return {ok:false,error:'自定义纸张宽高至少为 10 mm'};
+  if (printerName && !printers.some(p => p.name === printerName)) return {ok:false,error:'标签打印机已不可用，请重新选择'};
   const printer = printerFor(printers, printerName);
+  if (limitedWidth(printer) && (paper === 'A3' || (paper === 'custom' && Math.min(width,height)>216))) return {ok:false,error:'WF-3720 最大进纸宽度为 216 mm'};
   const caps = printer?.capabilities;
   if (!printer) return { ok: false, error: '没有可用的标签打印机。' };
   if (!caps) return { ok: true, printer };

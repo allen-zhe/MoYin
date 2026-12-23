@@ -1,7 +1,7 @@
 import {
   Minus, Square, Copy, X, Search, Printer, Tags, Pin, Smartphone, Plus, Settings2,
   Clock3, ArrowUpDown, PanelRightClose, PanelRightOpen, FolderOpen, ChevronDown, Check,
-  LayoutGrid, Files, ChartNoAxesCombined, Wallet, Info, MessageSquare,
+  LayoutGrid, List, Files, ChartNoAxesCombined, Wallet, Info, MessageSquare,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { Logo } from './Logo.jsx';
@@ -42,7 +42,7 @@ const SCOPES = [
   { value: 'all', label: '订单记录', icon: Files },
 ];
 
-export function Sidebar({ scope, setScope, onOpenStats, onOpenRecover, onOpenQueue, onOpenLabel,
+export function Sidebar({ activeCount, scope, setScope, onOpenStats, onOpenRecover, onOpenQueue, onOpenLabel,
   watchActive, watchDir, onPickDirectory, onSettings, onAbout, onFeedback }) {
   return (
     <nav className="sidebar" aria-label="主导航">
@@ -50,20 +50,20 @@ export function Sidebar({ scope, setScope, onOpenStats, onOpenRecover, onOpenQue
       <div className="scope-tabs" aria-label="订单范围">
         {SCOPES.map(({ value, label, icon: Icon }) => (
           <button key={value} aria-pressed={(scope === 'archived' ? 'all' : scope) === value} className={(scope === 'archived' ? 'all' : scope) === value ? 'active' : ''}
-            onClick={() => setScope(value)}><Icon />{label}</button>
+            onClick={() => setScope(value)}><Icon />{label}{value === 'active' && <span className="nav-total">{activeCount}</span>}</button>
         ))}
       </div>
       <div className="nav-label">门店工具</div>
-      <button className="soft-btn" onClick={onOpenQueue}><Printer />打印队列</button>
-      <button className="soft-btn" onClick={onOpenLabel} title="设置纸质取件凭条的打印机、纸张和位置"><Tags />取件标签</button>
-      <button className="soft-btn" onClick={onOpenRecover} title="手工登记收款、补收或退款"><Wallet />收款与退款</button>
-      <button className="soft-btn" onClick={onOpenStats}><ChartNoAxesCombined />金额统计</button>
+      <button className="soft-btn" onClick={onOpenQueue}><span className="nav-symbol indigo"><Printer /></span>打印队列</button>
+      <button className="soft-btn" onClick={onOpenLabel} title="设置纸质取件凭条的打印机、纸张和位置"><span className="nav-symbol orange"><Tags /></span>订单页与标签</button>
+      <button className="soft-btn" onClick={onOpenRecover} title="手工登记收款、补收或退款"><span className="nav-symbol green"><Wallet /></span>收款与退款</button>
+      <button className="soft-btn" onClick={onOpenStats}><span className="nav-symbol violet"><ChartNoAxesCombined /></span>金额统计</button>
       <div className="nav-spacer" />
       <button onClick={onPickDirectory} title={watchDir || '选择自动监听新文件的文件夹'}>
-        <FolderOpen />{watchActive ? '监听中' : watchDir ? '监听已暂停' : '监听文件夹'}
+        <span className="nav-symbol sky"><FolderOpen /></span>{watchActive ? '监听中' : watchDir ? '监听已暂停' : '监听文件夹'}
         {watchActive && <i className="status-dot on" />}
       </button>
-      <button onClick={onSettings}><Settings2 />设置</button>
+      <button onClick={onSettings}><span className="nav-symbol slate"><Settings2 /></span>设置</button>
       <div className="nav-links">
         <button onClick={onAbout}><Info />关于</button>
         <button onClick={onFeedback}><MessageSquare />反馈</button>
@@ -72,15 +72,19 @@ export function Sidebar({ scope, setScope, onOpenStats, onOpenRecover, onOpenQue
   );
 }
 
-export function Header({ scope, search, setSearch, onOpenReceive, receiveRunning, onNewStack,
+export function Header({ listView, onViewChange, scope, search, setSearch, onOpenReceive, receiveRunning, onNewStack,
   quickOpen, quickDetached, onToggleQuick }) {
   const toggleLabel = quickDetached ? '收回快捷打印' : quickOpen ? '隐藏快捷打印' : '显示快捷打印';
   return (
     <header className="main-header">
       <h1>{scope === 'active' ? '工作台' : '订单记录'}</h1>
+      {scope === 'active' && <div className="view-switch" role="group" aria-label="堆叠显示方式">
+        <button title="卡片视图" aria-label="卡片视图" aria-pressed={!listView} onClick={() => onViewChange(false)}><LayoutGrid size={16} /></button>
+        <button title="列表视图" aria-label="列表视图" aria-pressed={listView} onClick={() => onViewChange(true)}><List size={18} /></button>
+      </div>}
       <div className="header-search">
         <Search size={17} />
-        <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="搜索单号、客户、手机号或文件" aria-label="搜索" />
+        <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="搜索订单、客户或文件" aria-label="搜索" />
         {search && <button className="search-clear" aria-label="清空搜索" onClick={() => setSearch('')}><X size={13} /></button>}
       </div>
       <button className="soft-btn" onClick={onOpenReceive} title="手机局域网传文件">
@@ -154,6 +158,7 @@ const STATUS_TABS = [
   { value: 'all', label: '全部' },
   { value: 'unprinted', label: '未打印' },
   { value: 'printed', label: '已打印' },
+  { value: 'partial', label: '部分打印' },
   { value: 'unpaid', label: '待收款' },
   { value: 'paid', label: '已收款' },
 ];
@@ -162,7 +167,7 @@ export function Toolbar({ filter, setFilter, countByStatus, sort, setSort, range
   return (
     <div className="toolbar">
       <div className="status-tabs" role="group" aria-label="打印和收款状态">
-        {STATUS_TABS.map(({ value, label }) => (
+        {STATUS_TABS.filter(t=>t.value!=='partial'||countByStatus.partial||filter==='partial').map(({ value, label }) => (
           <button key={value} aria-pressed={filter === value} className={filter === value ? 'active' : ''}
             onClick={() => setFilter(value)}>{label}<em>{countByStatus[value]}</em></button>
         ))}

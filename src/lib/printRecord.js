@@ -52,7 +52,7 @@ export function recordPrint(stack, receipt) {
   };
   const files = stack.files.map((file) => fileIds.has(file.id) ? {
     ...file, printed: (Number(file.printed) || 0) + copies, lastItemId: item.id, lastItemName: item.name,
-    lastPrintedAt: time, lastJobId: id,
+    lastPrintedAt: time, lastJobId: id, lastTicket: receipt.ticketRows?.[file.id] || file.lastTicket,
   } : file);
   const next = {
     ...stack, files, output, coverage, itemId: item.id, printedAt: time, updatedAt: time,
@@ -76,4 +76,12 @@ export function recordStackJob(state, stackId, receipt) {
     ...state, stacks: state.stacks.map((s) => s === target ? stack : s),
     payments: payment ? [payment, ...state.payments] : state.payments,
   };
+}
+
+// 成功提交后才记一次费用。保留原来已收的金额，不能把订单页也自动视作已付。
+export function recordLabel(stack, fee) {
+  const marked = {...stack,labelIssued:true};
+  if (!(fee>0) || stack.labelCharged) return marked;
+  return {...marked,labelCharged:true,labelFee:fee,frozenAmount:(cents(stack.frozenAmount)+cents(fee))/100,
+    settledAmount:settledCents(stack)/100,payment:'unpaid'};
 }

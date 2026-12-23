@@ -1,4 +1,4 @@
-import { FileText, Layers2, MoreHorizontal, AlertTriangle, CheckCircle2, Clock3, Wallet, UserRound, ChevronDown, Smartphone } from 'lucide-react';
+import { Layers2, MoreHorizontal, AlertTriangle, CheckCircle2, Clock3, Wallet, UserRound, ChevronDown, Smartphone } from 'lucide-react';
 import { FileThumb } from './FileThumb.jsx';
 import { outstanding } from '../lib/printRecord.js';
 import { formatDate, orderNumber, formatShortDate, money, stackPages, stackPrintState, stackPayState } from '../lib/format.js';
@@ -34,7 +34,7 @@ export function OrderList({ stacks, onOpen, onContextMenu, onRestore, onLocate, 
   );
 }
 
-export function StackCard({ stack, active, onCustomer, onPaid, onArchive, item, duplicate, onSelect, onOpen, onContextMenu, onDropFiles }) {
+export function StackCard({ stack, onPhonePrint, active, onCustomer, onPaid, onArchive, item, duplicate, onSelect, onOpen, onContextMenu, onDropFiles }) {
   const printState = stackPrintState(stack);
   const first = stack.files?.[0];
   const pages = stackPages(stack);
@@ -69,6 +69,9 @@ export function StackCard({ stack, active, onCustomer, onPaid, onArchive, item, 
       <div className="stack-card-head">
         <span className="stack-index">{stack.manual ? <Layers2 size={15} /> : stack.source === 'receive' ? <Smartphone size={15} /> : <Clock3 size={15} />}</span>
         <h3 title={stack.title}>{stack.title || '未命名堆叠'}</h3>
+        {printState !== 'empty' && <span className={'print-state ' + printState}>
+          {printState === 'printed' ? '已打印' : printState === 'partial' ? '部分打印' : '未打印'}
+        </span>}
         <button
           type="button"
           className="stack-more"
@@ -81,7 +84,8 @@ export function StackCard({ stack, active, onCustomer, onPaid, onArchive, item, 
 
       <div className="stack-actions" onDoubleClick={(e) => e.stopPropagation()} onClick={(e) => e.stopPropagation()}>
         <button className="customer-link" onClick={onCustomer} title="选择客户"><UserRound size={13} /><span>{stack.customer || '散客'}{stack.memberLinked ? ' · 会员' : ''}</span><ChevronDown size={12} /></button>
-        {!!stack.printedAt && <Collection stack={stack} onPaid={onPaid} />}
+        {stack.source==='receive' && !stack.printedAt && <button className="tool-chip" onClick={onPhonePrint}>一键打印</button>}
+        {(!!stack.printedAt || !!stack.labelCharged) && <Collection stack={stack} onPaid={onPaid} />}
         <button className="archive-restore" onClick={(e) => { if (e.detail < 2) onArchive(stack.id); }}>{stack.archived ? '恢复' : '归档'}</button>
       </div>
 
@@ -94,7 +98,6 @@ export function StackCard({ stack, active, onCustomer, onPaid, onArchive, item, 
           <div className="stack-preview">
             <FileThumb file={first} width={360} />
             {stack.files.length > 1 ? <span className="more-files">+{stack.files.length - 1}</span> : null}
-            {printState === 'printed' ? <span className="printed-stamp"><CheckCircle2 size={13} /> 已打印</span> : null}
           </div>
           <div className="stack-card-foot">
             <span className="stack-time">{formatShortDate(stack.updatedAt || stack.createdAt)}</span>
@@ -103,8 +106,6 @@ export function StackCard({ stack, active, onCustomer, onPaid, onArchive, item, 
           <div className="stack-badges">
             {stack.receiveOrder?.no && <span className="chip chip-ok">{stack.receiveOrder.no}</span>}
             {stack.receiveOrder?.note && <span className="chip chip-warn" title={stack.receiveOrder.note}>留言</span>}
-            {printState === 'unprinted' ? <span className="chip chip-warn"><FileText size={11} /> 未打印</span> : null}
-            {printState === 'partial' ? <span className="chip chip-warn">部分打印</span> : null}
             {duplicate ? <span className="chip chip-danger"><AlertTriangle size={11} /> {duplicate}</span> : null}
             {stack.archived ? <span className="chip">已归档</span> : null}
           </div>
@@ -126,7 +127,7 @@ export function StackContextMenu({ x, y, stack, onClose, onAction }) {
   const actions = [
     { id: 'member', label: '选择客户' },
     { id: 'orders', label: '查看订单' },
-    { id: 'label', label: '打印取件标签' },
+    { id: 'label', label: '预览并打印订单页' },
     { id: 'print', label: '打印所选' },
     canMarkPaid ? { id: 'paid', label: '登记收款 ' + money(outstanding(stack)) } : null,
     { id: 'archive', label: stack.archived ? '恢复堆叠' : '归档堆叠' },

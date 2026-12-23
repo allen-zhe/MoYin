@@ -25,7 +25,7 @@ export function requestedSpecOf(file) {
 export function itemSpecOf(item) {
   if (!item) return null;
   return {
-    paper: item.paper === 'A3' ? 'A3' : 'A4',
+    paper: item.paper || 'A4',
     color: item.color === 'color' ? 'color' : 'mono',
     duplex: DUPLEX_VALUES.has(item.duplex) ? item.duplex : 'simplex',
   };

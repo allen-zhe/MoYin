@@ -5,6 +5,23 @@ const path = require('path');
 const { spawnSync } = require('child_process');
 
 const root = path.join(__dirname, '..');
+// 仅打包经过校验的 x64 无 V8 版本，附带上游及第三方许可。后续本地构建可离线复用。
+const pdfium = path.join(root, 'build', 'pdfium-8206');
+const dll = path.join(pdfium, 'bin', 'pdfium.dll');
+function digest(file) {
+  return require('crypto').createHash('sha256').update(fs.readFileSync(file)).digest('hex');
+}
+if (!fs.existsSync(dll) || !fs.existsSync(path.join(pdfium, 'LICENSE')) || !fs.existsSync(path.join(pdfium, 'licenses'))) {
+  const archive = path.join(pdfium, 'pdfium.tgz');
+  fs.mkdirSync(pdfium, { recursive:true });
+  const run = (cmd, args) => require('child_process').execFileSync(cmd, args, { stdio:'inherit', windowsHide:true });
+  run('curl.exe', ['-fsSL', '--retry', '3', '-o', archive, 'https://github.com/bblanchon/pdfium-binaries/releases/download/chromium/8206/pdfium-win-x64.tgz']);
+  if (digest(archive) !== '6b24b1d1247e2471ef90042546ec8500bffc3d6948b03c367bc148e87dd45489') throw new Error('PDFium archive checksum mismatch');
+  run('tar.exe', ['-xf', archive, '-C', pdfium]);
+}
+if (digest(dll) !== '6cf559f7cfc9b780802a2416494b3b3043f67be8e09b08037a3b35e6a7002f8b') throw new Error('PDFium DLL checksum mismatch');
+fs.copyFileSync(dll, path.join(root, 'build', 'pdfium.dll'));
+
 const cscCandidates = [
   path.join(process.env.WINDIR || 'C:\\Windows', 'Microsoft.NET', 'Framework64', 'v4.0.30319', 'csc.exe'),
   path.join(process.env.WINDIR || 'C:\\Windows', 'Microsoft.NET', 'Framework', 'v4.0.30319', 'csc.exe'),

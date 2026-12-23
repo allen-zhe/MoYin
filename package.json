@@ -1,6 +1,6 @@
 {
   "name": "moprint",
-  "version": "1.5.14",
+  "version": "1.5.15",
   "private": true,
   "description": "墨印 MoPrint - 免费开源的本地打印工作台",
   "author": "allen-zhe",
@@ -51,6 +51,9 @@
       "package.json"
     ],
     "extraResources": [
+      { "from": "build/pdfium.dll", "to": "pdfium.dll" },
+      { "from": "build/pdfium-8206/LICENSE", "to": "pdfium/LICENSE" },
+      { "from": "build/pdfium-8206/licenses", "to": "pdfium/licenses" },
       {
         "from": "build/icon.png",
         "to": "icon.png"

@@ -1,4 +1,4 @@
-import { fileRevision, renderPdfPages, renderImagePage, isPdf, isImage, isOffice, toLocalUrl } from './pdf.js';
+import { preparePdfPages, fileRevision, renderPdfPages, renderImagePage, isPdf, isImage, isOffice, toLocalUrl } from './pdf.js';
 import { filePages, parsePageRange } from './format.js';
 import { VIRTUAL_PDF_NAME } from './virtualPrinter.js';
 
@@ -106,6 +106,7 @@ export async function renderFilePages(file, item, { dpi = 300, range = '', onPro
 
 export async function preparePrint(files, item, options = {}) {
   const { copies = 1, pageRange = '', skipBlank = false, onProgress, dpi = 300 } = options;
+  const nativePdf = !options.pdfAsImage && item.printer !== VIRTUAL_PDF_NAME;
   const dpiFor = (file) => {
     if (dpi === 'auto') return isImage(file) ? 600 : 300;
     const n = Number(dpi);
@@ -121,14 +122,13 @@ export async function preparePrint(files, item, options = {}) {
     onProgress?.({ stage: 'render', fileIndex: fi, fileCount: files.length, name: file.name, percent: Math.round((fi / files.length) * 70) });
     let rendered = [];
     try {
-      rendered = await renderFilePages(file, item, {
-        dpi: dpiFor(file),
-        range: pageRange,
-        onProgress: (n, total) => onProgress?.({
-          stage: 'render', fileIndex: fi, fileCount: files.length, name: file.name,
-          page: n, pageTotal: total, percent: Math.round(((fi + n / Math.max(1, total)) / files.length) * 70),
-        }),
+      const progress = (n, total) => onProgress?.({
+        stage: 'render', fileIndex: fi, fileCount: files.length, name: file.name,
+        page: n, pageTotal: total, percent: Math.round(((fi + n / Math.max(1, total)) / files.length) * 70),
       });
+      rendered = nativePdf && isPdf(file)
+        ? await preparePdfPages(file, pageRange, skipBlank, progress)
+        : await renderFilePages(file, item, { dpi: dpiFor(file), range: pageRange, onProgress: progress });
     } catch (err) {
       throw new Error(`${file.name}：${err.message}`);
     }
@@ -153,7 +153,9 @@ export async function preparePrint(files, item, options = {}) {
   const size = paperSize(item, landscape);
   const pageCss = `${size.w}mm ${size.h}mm`;
   const objectFit = item.scale === 'fill' ? 'cover' : item.scale === 'actual' ? 'none' : 'contain';
-  const html = `<!doctype html>
+  // 混合任务保持每页索引，原生 PDF 不传图片，也不能误走空白 HTML 回退。
+  const pdfPages = pages.some((p) => p.pdf) ? pages.map((p) => p.pdf || null) : null;
+  const html = pdfPages ? '' : `<!doctype html>
 <html><head><meta charset="utf-8"><title>打印</title>
 <style>
   @page { size: ${pageCss}; margin: 0; }
@@ -178,8 +180,9 @@ ${pages.map((p, i) => `<div class="sheet"><img src="${p.dataUrl}" alt="" style="
     widthsPt: pages.map((page) => page.widthPt),
     pageCss,
     copies: Math.max(1, Number(copies) || 1),
-    coverage: coverageArea ? coverageWeight / coverageArea : 0,
-    images: pages.map((p) => p.dataUrl),
+    coverage: pdfPages && !skipBlank ? null : coverageArea ? coverageWeight / coverageArea : 0,
+    pdfPages,
+    images: pages.map((p) => p.dataUrl || null),
   };
 }
 
@@ -194,7 +197,7 @@ export function sheetsToHtml(sheets, paper, landscape) {
   </style></head><body>${sheets.map((s) => `<div class="sheet"><img src="${s.dataUrl}" alt=""></div>`).join('')}</body></html>`;
 }
 
-export async function executePrint({ html, images, orientations, widthsPt, item, copies, paper, landscape, simulate, jobId, label, collate }) {
+export async function executePrint({ html, images, pdfPages, orientations, widthsPt, item, copies, paper, landscape, simulate, jobId, label, collate }) {
   const collateOn = collate !== false;
   if (item?.printer === VIRTUAL_PDF_NAME) {
     return window.cloudPrint.exportPdf({
@@ -209,9 +212,10 @@ export async function executePrint({ html, images, orientations, widthsPt, item,
       label,
     });
   }
+  if (pdfPages && !window.cloudPrint.printImages) throw new Error('原生打印组件不可用，请选择作为图片打印。');
   if (images?.length && window.cloudPrint.printImages) {
     const result = await window.cloudPrint.printImages({
-      images,
+      images, pdfPages,
       widthsPt,
       jobId,
       deviceName: item.printer || '',
@@ -227,6 +231,7 @@ export async function executePrint({ html, images, orientations, widthsPt, item,
       simulate: !!simulate,
     });
     if (result && result.ok) return result;
+    if (pdfPages) return { ok:false, error: result?.error || 'PDF 打印失败，请核对打印队列后再重试。' };
     if (result && result.fallback) {
       // C# helper unavailable: fall through to Chromium printing.
     } else if (result && !result.ok) {

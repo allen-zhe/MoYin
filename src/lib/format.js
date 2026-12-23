@@ -91,6 +91,7 @@ export function stackPrintState(stack) {
 export function stackPayState(stack) {
   if (stack.frozenAmount === 0) return 'none';
   if (stack.payment === 'paid' || stack.payment === 'collected') return 'paid';
+  if (stack.labelCharged && stack.frozenAmount>0) return 'unpaid';
   if (['empty', 'unprinted'].includes(stackPrintState(stack))) return 'none';
   return 'unpaid';
 }

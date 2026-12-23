@@ -21,6 +21,7 @@ function createDefaultState() {
     settings: {
       autoArchive: false,
       autoLabel: false,
+      labelOrder: 'first',
       autoPayment: false,
       removeAfterPrint: false,
       deleteAfterScan: false,
@@ -40,6 +41,7 @@ function createDefaultState() {
       erpAutoSync: false,
       printerIndexes: {},
       printColumnWidths: null,
+      pdfAsImage: false,
       pdfDpi: 300,
       printerAssignVersion: 0,
       printTableWidth: 1860,

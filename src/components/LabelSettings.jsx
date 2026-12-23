@@ -1,163 +1,80 @@
-import { useEffect, useMemo, useState } from 'react';
-import { Printer, Tags, Grid3X3, Info, X, ChevronDown } from 'lucide-react';
-import { Modal, Button, Select, Toggle } from './ui.jsx';
-import { labelInnerHtml, makeQr, labelCss } from '../lib/label.js';
-import { formatDate, money } from '../lib/format.js';
-import { printerFor, capabilitySummary } from '../lib/printerCaps.js';
+import { useState, useEffect } from 'react';
+import { Modal, Button, Toggle } from './ui.jsx';
+import { money } from '../lib/format.js';
+import { makeQr } from '../lib/label.js';
+import { labelFee, labelTarget, sheetData, sheetHtml } from '../lib/orderSheet.js';
 
-const POSITIONS = [
-  ['top-left', '左上'], ['top-center', '上中'], ['top-right', '右上'],
-  ['center-left', '左中'], ['center', '居中'], ['center-right', '右中'],
-  ['bottom-left', '左下'], ['bottom-center', '下中'], ['bottom-right', '右下'],
-];
+const sample = {id:'sample_000022',title:'示例订单',customer:'示例顾客',phone:'',delivery:{code:'22-1',method:'自取'},
+  files:[{name:'课程讲义.pdf',pages:4,requestedCopies:18}],frozenAmount:18};
+const sampleItem={paper:'A4',duplex:'longEdge',color:'mono'};
+const options = {contact:'客户与配送',qr:'订单二维码',amount:'订单金额',note:'备注',paper:'纸张',color:'颜色',duplex:'单双面',layout:'版面',range:'范围',pages:'页数',sheets:'用纸',copies:'份数'};
 
-export function LabelSettings({ open, settings, printers, onClose, onChange, onPrintTest, onOpenPreferences }) {
-  const [qr, setQr] = useState('');
-  const nativePrinters = (printers || []).filter((p) => !p.virtual);
-  const [busy, setBusy] = useState(false);
-  const sample = useMemo(() => ({
-    short: 'A1B2C3D4',
-    customer: '散客',
-    pages: 1,
-    files: ['示例文件 · 古诗习字帖.pdf'],
-    fileCount: 1,
-    amount: 2,
-    paid: false,
-    printedAt: Date.now(),
-    shop: settings.labelShopName || '墨印',
-    footer: settings.labelFooter || '扫码查看订单 · 凭单取件',
-    title: '堆叠1',
-    printerIndex: settings.printerIndexes?.[settings.labelPrinter || ''] || '',
-  }), [settings.labelShopName, settings.labelFooter, settings.printerIndexes, settings.labelPrinter]);
-
-  useEffect(() => {
-    if (!open) return;
-    setBusy(true);
-    makeQr(sample, 220).then(setQr).finally(() => setBusy(false));
-  }, [open, sample]);
-
-  const update = (patch) => onChange?.({ ...settings, ...patch });
-
-  return (
-    <Modal
-      open={open}
-      onClose={onClose}
-      title="取件标签设置"
-      subtitle="打印纸质取件凭条，二维码内是订单摘要。顾客扫码上传文件，请用「手机传输」。设置自动保存。"
-      size="lg"
-      className="label-settings-modal"
-    >
-      <div className="label-settings-grid">
-        <div className="label-settings-form">
-          <section className="label-section">
-            <h4>取件凭条打印机</h4>
-            <div className="label-printer-row">
-              <Select value={settings.labelPrinter || ''} onChange={(e) => update({ labelPrinter: e.target.value })} title={capabilitySummary(printerFor(nativePrinters, settings.labelPrinter))}>
-                <option value="">系统默认打印机</option>
-                {nativePrinters.map((p) => <option key={p.name} value={p.name}>{p.displayName}</option>)}
-              </Select>
-              <Button variant="ghost" size="sm" onClick={() => onOpenPreferences?.(settings.labelPrinter || '')}>首选项</Button>
-            </div>
-            <span className="label-cap">{capabilitySummary(printerFor(nativePrinters, settings.labelPrinter))}</span>
-            <div className="label-index-card">
-              <div>
-                <b>标签机编号（可选）</b>
-                <span>印在金额旁，方便店员区分出签设备</span>
-              </div>
-              <input
-                className="control input printer-index-input"
-                type="number"
-                min="1"
-                max="99"
-                placeholder="序号"
-                value={settings.printerIndexes?.[settings.labelPrinter || ''] || ''}
-                onChange={(e) => update({ printerIndexes: { ...(settings.printerIndexes || {}), [settings.labelPrinter || '']: e.target.value ? Math.max(1, Math.min(99, Math.trunc(Number(e.target.value)))) : '' } })}
-                title="显示在标签金额旁的打印机编号"
-              />
-            </div>
-          </section>
-
-          <section className="label-section">
-            <div className="label-two-col">
-              <label className="field">
-                <span className="field-label">纸张尺寸</span>
-                <Select value={settings.labelPaper} onChange={(e) => update({ labelPaper: e.target.value })}>
-                  <option value="auto">自动读取打印机当前表单</option>
-                  <option value="A5">A5（148 × 210 mm）</option>
-                  <option value="A4">A4（210 × 297 mm）</option>
-                  <option value="A3">A3（297 × 420 mm）</option>
-                  <option value="custom">自定义尺寸</option>
-                </Select>
-              </label>
-              <label className="field">
-                <span className="field-label">方向</span>
-                <Select value={settings.labelOrientation} onChange={(e) => update({ labelOrientation: e.target.value })}>
-                  <option value="portrait">自动（默认）</option>
-                  <option value="portrait">竖向</option>
-                  <option value="landscape">横向</option>
-                </Select>
-              </label>
-            </div>
-            <div className="label-two-col">
-              <label className="field">
-                <span className="field-label">纸张宽度（mm）</span>
-                <input className="control input" type="number" min="40" value={settings.labelWidth} onChange={(e) => update({ labelWidth: Number(e.target.value) || 210 })} />
-              </label>
-              <label className="field">
-                <span className="field-label">纸张高度（mm）</span>
-                <input className="control input" type="number" min="40" value={settings.labelHeight} onChange={(e) => update({ labelHeight: Number(e.target.value) || 297 })} />
-              </label>
-            </div>
-            <p className="label-note"><Info size={13} /> 自动值来自打印机驱动当前表单；需要标准纸张请选择 A5、A4 或 A3。</p>
-          </section>
-        </div>
-
-        <div className="label-preview-column">
-          <h4>标签内容预览</h4>
-          <div className="label-preview-box">
-            <div className="label-preview-paper">
-              {busy || !qr ? <span className="preview-loading">生成预览中…</span> : (
-                <div className="label-preview-scale" dangerouslySetInnerHTML={{ __html: `<style>${labelCss()}</style>${labelInnerHtml(sample, qr)}` }} />
-              )}
-            </div>
-          </div>
-          <div className="label-preview-meta">
-            {settings.labelPaper === 'auto' ? '210.06 × 296.93' : `${settings.labelWidth} × ${settings.labelHeight}`} mm · 点击放大
-            <br /><span>示例内容 · 按纸张比例显示</span>
-          </div>
-
-          <h4>标签整体比例</h4>
-          <Select value={settings.labelScale} onChange={(e) => update({ labelScale: Number(e.target.value) })}>
-            <option value="0.25">0.25 倍</option>
-            <option value="0.5">0.5 倍</option>
-            <option value="0.75">0.75 倍</option>
-            <option value="1">1 倍（默认）</option>
-            <option value="1.5">1.5 倍</option>
-            <option value="2">2 倍</option>
-            <option value="3">3 倍</option>
-            <option value="4">4 倍</option>
-          </Select>
-
-          <h4>打印位置</h4>
-          <div className="position-grid">
-            {POSITIONS.map(([value, label]) => (
-              <button
-                key={value}
-                type="button"
-                className={settings.labelPosition === value ? 'active' : ''}
-                onClick={() => update({ labelPosition: value })}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-          <p className="label-note">九宫格表示标签在纸张上的位置。</p>
-        </div>
+export function LabelSettings({open,settings:s,printers,onClose,onChange,onPrintTest,onOpenPreferences,target,onSubmit,onDelivery,busy}) {
+  const [qr,setQr]=useState('');
+  const [error,setError]=useState('');
+  const compact=s.labelTemplate==='compact';
+  const stack=target || sample;
+  const fee=target?labelFee(s,stack):0;
+  const data=sheetData(stack,sampleItem,s);
+  data.amount=Math.round((data.amount+fee)*100)/100;
+  data.fee=fee;
+  const code=JSON.stringify([data.short,data.customer,data.pages,data.amount,data.hideCustomer,data.hideAmount]);
+  useEffect(()=>{
+    if(!open)return;
+    let alive=true;
+    makeQr(data,256).then(img=>{if(alive)setQr(img)}).catch(()=>{if(alive)setQr('')});
+    return ()=>{alive=false};
+  },[open,code]);
+  if(!open)return null;
+  const native=printers.filter(p=>!p.virtual);
+  const route=labelTarget(s,target || {...sample,printedPrinter:native.find(p=>p.isDefault)?.name || native[0]?.name},printers);
+  const field=(key,label,defaultValue='',type='text')=><label>{label}<input type={type} min={type==='number'?0:undefined} step="any" value={s[key]??defaultValue} onChange={e=>onChange({[key]:type==='number'?Number(e.target.value):e.target.value})}/></label>;
+  const toggle=(key,label)=><label>{label}<Toggle label={label} checked={!!s[key]} onChange={v=>onChange({[key]:v})}/></label>;
+  async function picture(file){
+    if(!file)return;
+    try{
+      if(!['image/png','image/jpeg','image/webp'].includes(file.type)||file.size>8*1024*1024)throw Error();
+      const img=await createImageBitmap(file);
+      const c=document.createElement('canvas'),k=Math.min(1,1400/Math.max(img.width,img.height));
+      c.width=Math.max(1,Math.round(img.width*k)); c.height=Math.max(1,Math.round(img.height*k));
+      const ctx=c.getContext('2d');ctx.fillStyle='#fff';ctx.fillRect(0,0,c.width,c.height);ctx.drawImage(img,0,0,c.width,c.height);img.close();
+      onChange({labelPicture:c.toDataURL('image/jpeg',0.9)});setError('');
+    }catch{setError('请选择 8 MB 内的 PNG、JPEG 或 WebP 图片')}
+  }
+  return <Modal open onClose={onClose} title={target?'确认打印订单页':'订单页与取件标签'} size="lg" className="label-settings-modal"
+    subtitle={target?'本次包含 '+data.fileCount+' 个文件，预览确认后送印。':'模板和打印偏好自动保存在本机。测试打印不收费。'}
+    footer={<><span>{route.error || route.device} {fee>0?' · 加收 '+money(fee):''}</span>
+      <Button variant="ghost" onClick={onClose}>关闭</Button>
+      <Button variant="primary" disabled={busy||!!route.error} onClick={target?onSubmit:onPrintTest}>{busy?'正在送印…':target?'确认打印':'打印测试页'}</Button></>}>
+    <div className="ticket-editor">
+      <div className="ticket-controls">
+        <label>模板<select value={s.labelTemplate||'sheet'} onChange={e=>onChange({labelTemplate:e.target.value})}><option value="sheet">完整订单页</option><option value="compact">小型取件标签</option></select></label>
+        {toggle('autoLabel','自动打印订单页')}
+        <label>订单页顺序<select value={s.labelOrder || 'first'} onChange={e=>onChange({labelOrder:e.target.value})}><option value="first">第一张 · 正文之前</option><option value="last">最后一张 · 正文之后</option></select></label>
+        <small>按提交顺序排列。先打时金额和用纸为预估，跨设备出纸顺序由打印机决定。</small>
+        {toggle('labelFollow',s.labelOrder==='last'?'跟随最后一台正文打印机':'跟随第一台正文打印机')}
+        {!s.labelFollow && <label>输出设备<select value={s.labelPrinter||''} onChange={e=>onChange({labelPrinter:e.target.value})}><option value="">系统默认</option>{native.map(p=><option key={p.name} value={p.name}>{p.displayName||p.name}</option>)}</select></label>}
+        <button className="tool-chip" onClick={()=>onOpenPreferences(route.device)} disabled={!route.device}>打印机首选项</button>
+        <label>纸张<select value={s.labelPaper==='auto'?'A4':s.labelPaper} onChange={e=>onChange({labelPaper:e.target.value})}>{['A4','A5','A3','custom'].map(p=><option key={p} value={p}>{p==='custom'?'自定义':p}</option>)}</select></label>
+        {s.labelPaper==='custom'&&<>{field('labelWidth','宽度 mm',210,'number')}{field('labelHeight','高度 mm',297,'number')}</>}
+        <label>方向<select value={s.labelOrientation} onChange={e=>onChange({labelOrientation:e.target.value})}><option value="portrait">纵向</option><option value="landscape">横向</option></select></label>
+        {toggle('labelColor','彩色输出（关闭为黑白）')}
+        {toggle('labelPaid','订单页收费 · 每单一次')}
+        {s.labelPaid&&field('labelPrice','单价（元）',0,'number')}
+        {target && <details open><summary>本单取件与配送</summary>{Object.entries({code:'取件码',method:'取件方式',phone:'联系电话',address:'详细地址',note:'订单备注'}).map(([key,name])=><label key={key}>{name}<input maxLength={120} value={target.delivery?.[key]??data[key]??(key==='code'?data.short:'')} onChange={e=>onDelivery({...target.delivery,[key]:e.target.value})}/></label>)}</details>}
+        <h4>商家内容</h4>{field('labelShopName','店名','墨印')}
+        <textarea aria-label="页脚文字" placeholder="输入取件提醒、营业时间或店铺介绍" rows={3} value={s.labelFooter??''} onChange={e=>onChange({labelFooter:e.target.value})}/>
+        {!compact?<><label>页脚图片<input type="file" accept="image/png,image/jpeg,image/webp" onChange={e=>picture(e.target.files[0])}/></label>
+        {error && <p>{error}</p>}
+        {s.labelPicture&&<>{field('labelImageWidth','图片宽度 %',65,'number')}<button className="tool-chip" onClick={()=>onChange({labelPicture:''})}>移除图片</button></>}
+        {field('labelFont','字号（7–16 磅）',10,'number')}
+        <label>隐藏手机号中段<Toggle label="隐藏手机号中段" checked={s.labelMask!==false} onChange={labelMask=>onChange({labelMask})}/></label>
+        <h4>显示字段</h4><div className="ticket-fields">{Object.entries(options).map(([key,text])=><label key={key}><input type="checkbox" checked={s.labelFields?.[key]!==false} onChange={e=>onChange({labelFields:{...s.labelFields,[key]:e.target.checked}})}/>{text}</label>)}</div></>:<>
+        <label>位置<select value={s.labelPosition} onChange={e=>onChange({labelPosition:e.target.value})}>{['左上','上中','右上','左中','居中','右中','左下','下中','右下'].map((x,i)=><option key={x} value={['top-left','top-center','top-right','center-left','center','center-right','bottom-left','bottom-center','bottom-right'][i]}>{x}</option>)}</select></label>
+        {field('labelScale','缩放倍数',1,'number')}
+        <label>设备编号<input type="number" min="1" max="99" value={s.printerIndexes?.[route.device]||''} onChange={e=>onChange({printerIndexes:{...s.printerIndexes,[route.device]:e.target.value}})}/></label></>}
       </div>
-      <div className="label-settings-foot">
-        <span>标签打印机：{settings.labelPrinter || '系统默认'} · 预览二维码可直接扫码核对</span>
-        <Button variant="primary" size="sm" icon={Printer} onClick={() => onPrintTest?.()}>打印测试标签</Button>
-      </div>
-    </Modal>
-  );
+      <div className="ticket-preview"><iframe title="订单页预览" sandbox="" srcDoc={sheetHtml(data,qr,s)} style={{filter:s.labelColor?'none':'grayscale(1)'}}/></div>
+    </div>
+  </Modal>;
 }

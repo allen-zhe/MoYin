@@ -6,8 +6,9 @@ import {
 import { FileThumb } from './FileThumb.jsx';
 import { Modal, Toggle, Select, Button } from './ui.jsx';
 import { formatBytes, formatDate, money, stackAmount, parsePageRange, filePages } from '../lib/format.js';
+import { planFiles, rowFor } from '../lib/orderSheet.js';
 import { printCost } from '../lib/printRun.js';
-import { printerFor, capabilitySummary } from '../lib/printerCaps.js';
+import { printerFor, capabilitySummary, validateItem } from '../lib/printerCaps.js';
 import { shouldMergePrint } from '../lib/print.js';
 import {
   commonRequestedPrint, commonRequestedSpec, fileMatchesItem, findItemForSpec, itemSpecOf,
@@ -15,7 +16,7 @@ import {
 } from '../lib/specs.js';
 
 export function StackDetail({
-  stack, items, printers, settings, onClose, onPrint, onPrintLabel, onUpdateStack,
+  stack, items, printers, settings, onPlan, onFileConfig, onClose, onPrint, onPrintLabel, onUpdateStack,
   onUpdateItem, onReveal, onRemoveFile, onAddFiles, onArchive, onCustomer, onOpenQueue, onOpenPreferences, onOpenImposition, onDropPaths, onReorderItems, onReorderFiles, onMarkPaid, notify,
 }) {
   const order = stack.receiveOrder;
@@ -55,6 +56,17 @@ export function StackDetail({
     pageCounts = selectedFiles.map((f) => pageRange.trim() ? parsePageRange(pageRange, filePages(f)).length : filePages(f));
   } catch (err) { rangeError = err.message; }
   const totalPages = pageCounts.reduce((sum, n) => sum + n, 0);
+  const jobs = rangeError ? [] : planFiles(selectedFiles,items,printers,item,pageRange);
+  const usePlan = !!order || selectedFiles.some(f=>f.configId||f.localCopies||requestedSpecOf(f));
+  const jobError = jobs.find(j=>j.error);
+  const cost = jobs.reduce((n,j)=>n+j.amount,0);
+  function selectedTicket(){
+    if(rangeError || !jobs.length || jobs.some(j=>!j.item || !j.pages))return notify(rangeError || '请选择有有效配置和页码的正文','warn');
+    const files=jobs.map(j=>({...j.file,ticketRow:rowFor(j.file,j.item,usePlan?j.copies:copies,j.pages,pageRange)}));
+    const routeItem=jobs.at(settings.labelOrder==='last'?-1:0).item;
+    onPrintLabel({...stack,files,quoteAmount:usePlan?cost:estimate.amount,
+      printedPrinter:routeItem.printer || stack.printedPrinter || printerFor(printers,'')?.name});
+  }
   const estimate = printCost(mergePrint ? [totalPages] : pageCounts, item, copies);
   useEffect(() => { setMergeOverride(null); }, [selected]);
 
@@ -207,7 +219,7 @@ export function StackDetail({
                   {printers.map((p) => <option key={p.name} value={p.name}>{p.displayName}</option>)}
                 </select>
               </span>
-              <span className="detail-item-cap">{capabilitySummary(printerFor(printers, cfg.printer))}</span>
+              <span className="detail-item-cap" style={!validateItem(cfg, printers).ok ? {color:'#ba3325'} : undefined}>{!validateItem(cfg, printers).ok && '不匹配 · '}{capabilitySummary(printerFor(printers, cfg.printer))}</span>
               <span className="detail-item-meta">
                 <span>{cfg.paper} · {cfg.duplex === 'simplex' ? '单面' : cfg.duplex === 'shortEdge' ? '双面短边翻转' : '双面长边翻转'}</span>
                 <b>{money(cfg.price)}<em>/{cfg.unit || '面'}</em></b>
@@ -261,7 +273,8 @@ export function StackDetail({
             <div className="detail-file-grid" style={{ '--thumb-scale': zoom }}>
               {stack.files.map((file) => {
                 const picked = selected.has(file.id);
-                const match = picked ? fileMatchesItem(file, item) : null;
+                const planned=jobs.find(j=>j.file.id===file.id);
+                const match = picked ? fileMatchesItem(file, usePlan ? planned?.item : item) : null;
                 const requested = requestedSpecOf(file);
                 const requestedPrint = requestedPrintOf(file);
                 const specClass = match === true ? 'spec-ok' : match === false ? 'spec-bad' : '';
@@ -313,6 +326,14 @@ export function StackDetail({
                     <FileThumb file={file} width={440} />
                     {Number(file.printed) > 0 ? <span className="file-print-stamp">已打印 {file.printed} 份</span> : null}
                   </div>
+                  {file.role!=='cover' && <div className="file-options" onClick={e=>e.stopPropagation()} onDoubleClick={e=>e.stopPropagation()} onKeyDown={e=>e.stopPropagation()}>
+                    <select title="此文件的打印档位" value={file.configId||''} onChange={e=>onFileConfig(stack.id,file.id,{configId:e.target.value})}>
+                      <option value="">{requested?'按手机要求':'跟随当前档位'}{planned?.item?' · '+planned.item.name:''}</option>
+                      {items.map(i=><option key={i.id} value={i.id}>{i.name} · {i.printer||'系统默认'}</option>)}
+                    </select>
+                    <input title="此文件份数，留空跟随默认值" type="number" min="1" max="99" placeholder={String(requestedPrint?.copies||1)} value={file.localCopies||''} onChange={e=>onFileConfig(stack.id,file.id,{localCopies:e.target.value?Math.max(1,Math.min(99,Math.floor(+e.target.value))):null})}/>份
+                    {planned?.error && <small>{planned.error}</small>}
+                  </div>}
                   <div className="detail-file-meta">
                     <span>{formatBytes(file.size)}</span>
                     <span>{(file.pages || 1)} 页</span>
@@ -339,11 +360,13 @@ export function StackDetail({
           <div className="detail-foot-top">
             <div className="detail-summary">
               <b>{stack.title}</b>
-              <span>· 已选 {selectedFiles.length} 个文件 · {copies} 份 · 共 {totalPages} 页</span>
+              {usePlan && <span className="summary-amount">逐文件 · 已选 {jobs.length} 个 · {jobs.reduce((n,j)=>n+j.pages*j.copies,0)} 面 · {money(cost)} {jobError && ' · '+jobError.error}</span>}
+              {!usePlan && <><span>· 已选 {selectedFiles.length} 个文件 · {copies} 份 · 共 {totalPages} 页</span>
               {mixed ? <span className="chip chip-warn">含不同规格，请按规格分组打印</span> : (
                 <span className="summary-amount">预估打印费 {money(estimate.amount)} <em>（每份 {estimate.count} {item?.unit || '面'} × {copies} 份）</em></span>
               )}
               {item ? <span className="summary-config">· {item.name} · {printers.find((p) => p.name === item.printer)?.displayName || item.printer || printers.find((p) => p.isDefault)?.displayName || '系统默认打印机'}</span> : null}
+              </>}
               {stack.phone ? <span className="summary-config">· 手机 {stack.phone}</span> : null}
               {stack.quoteAmount != null ? <span className="summary-config">· 手机整单预估 {money(stack.quoteAmount)}</span> : null}
               {stack.coverage ? <span className="summary-config">· 覆盖率 {(stack.coverage * 100).toFixed(1)}%</span> : null}
@@ -376,15 +399,16 @@ export function StackDetail({
                   <button type="button" disabled={copies >= 99} onClick={() => setCopies(copies + 1)} aria-label="增加份数"><Plus size={12} /></button>
                 </div>
               </label>
+              {usePlan && <button type="button" className="primary-print-btn plan-print" disabled={!jobs.length || !!rangeError} onClick={()=>onPlan(selectedFiles,item,pageRange)}>按文件配置一键打印</button>}
               <button type="button" className="primary-print-btn" onClick={handlePrint} disabled={!selectedFiles.length}>
                 <Printer size={17} />
-                打印所选 {selectedFiles.length || ''} 个
+                {usePlan?'统一档位打印':'打印所选 '+(selectedFiles.length || '')+' 个'}
               </button>
             </div>
           </div>
           <div className="detail-action-row">
             <button type="button" className="tool-chip" onClick={() => onReveal?.(stack.files?.[0]?.path || stack.folder)}><FolderOpen size={14} /> 打开文件夹</button>
-            <button type="button" className="tool-chip" onClick={() => onPrintLabel?.(stack)}><Tags size={14} /> 打印标签 {(!order || stack.frozenAmount != null) && <b>{money(stackAmount(stack, item))}</b>}</button>
+            <button type="button" className="tool-chip" disabled={!selectedFiles.length} onClick={selectedTicket}><Tags size={14} /> 所选订单页（{jobs.length}）</button>
             <button type="button" className="tool-chip" onClick={() => { onArchive?.(stack.id, false); onClose?.(); }}><Tag size={14} /> {stack.archived ? '恢复到工作台' : '归档'}</button>
             <button type="button" className="tool-chip" disabled={stack.archived} title={stack.archived ? '请先恢复堆叠' : '添加文件'} onClick={() => onAddFiles?.(stack.id)}><Plus size={14} /> 添加文件</button>
             <button type="button" className="tool-chip" onClick={() => onOpenImposition?.(selectedFiles, 'long')}><Scissors size={14} /> 长图分割</button>

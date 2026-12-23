@@ -27,15 +27,16 @@ import { Modal, Button, ToastStack, EmptyState, Spinner, Toggle } from './compon
 import { Logo } from './components/Logo.jsx';
 import {
   uid, money, stackPages, stackSize, stackPrintState, stackPayState,
-  matchesSearch, formatDate, formatBytes, playTone, stackAmount,
+  filePages, parsePageRange, matchesSearch, formatDate, formatBytes, playTone, stackAmount,
 } from './lib/format.js';
 import { preparePrint, executePrint, sheetsToHtml, shouldMergePrint } from './lib/print.js';
 import { fileRevision, getPdfPageCount } from './lib/pdf.js';
 import { printCost, runBatches } from './lib/printRun.js';
-import { applyPayment, outstanding, recordPrint, recordStackJob } from './lib/printRecord.js';
-import { labelDataForStack, labelPageHtml, makeQr } from './lib/label.js';
+import { recordLabel, applyPayment, outstanding, recordPrint, recordStackJob } from './lib/printRecord.js';
+import { planFiles, rowFor, sheetData, sheetHtml, labelTarget, labelFee } from './lib/orderSheet.js';
+import { makeQr } from './lib/label.js';
 import { createErpAdapter } from './lib/erp.js';
-import { validateItem, validateLabelPaper, assignPrintersToItems, choosePrinter } from './lib/printerCaps.js';
+import { validateItem, assignPrintersToItems, choosePrinter } from './lib/printerCaps.js';
 import { VIRTUAL_PDF_NAME, withVirtualPrinter } from './lib/virtualPrinter.js';
 import { GITHUB_ISSUES_URL } from './lib/constants.js';
 
@@ -61,6 +62,9 @@ export function MainApp() {
   const [quickDetached, setQuickDetached] = useState(false);
   const [selectedStackId, setSelectedStackId] = useState(null);
   const [detailId, setDetailId] = useState(null);
+  const [ticket, setTicket] = useState(null);
+  const [labelBusy, setLabelBusy] = useState(false);
+  const labelLock = useRef(false);
   const [dialog, setDialog] = useState(null);
   const [queueOpen, setQueueOpen] = useState(false);
   const [ctx, setCtx] = useState(null);
@@ -299,6 +303,10 @@ export function MainApp() {
         quickAutoHiddenRef.current = false;
         setQuickOpen(true);
       }
+    }));
+    offs.push(window.cloudPrint.onQuickLabel?.(() => {
+      if (stateRef.current?.quick.count) setDialog('quickLabel');
+      else notify('当前没有可打印的快捷订单','warn');
     }));
     offs.push(window.cloudPrint.onQuickCleared?.(() => {
       setState((prev) => prev ? ({ ...prev, quick: clearedQuick(prev.quick) }) : prev);
@@ -733,6 +741,11 @@ export function MainApp() {
   }
 
   function patchSchemeItem(itemId, patch) {
+    if ('printer' in patch) {
+      const check = validateItem({ ...items.find(i => i.id === itemId), ...patch }, printers);
+      if (!check.ok) return notify(check.error, 'error');
+      if (check.unknown) notify('无法确认设备能力，请核实纸张和颜色', 'warn');
+    }
     const clearsDevmode = !patch.devmode && ['paper', 'duplex', 'color', 'printer'].some((k) => k in patch);
     setState((prev) => {
       if (!prev) return prev;
@@ -874,9 +887,53 @@ export function MainApp() {
     notify('打印配置已导入');
   }
 
+  // 全部规格通过后才开始出纸。串行提交，某一文件失败后停止，已成功的回执照常保留。
+  async function printPlanned(stack, files, fallback, range='') {
+    if (submitting.current || printing || labelLock.current) return;
+    if (stack.source==='receive' && files.some(f=>f.role!=='cover' && !f.requestedPaper && !f.configId)) {
+      setDetailId(stack.id);
+      return notify('有文件没有指定规格，请先为它选择打印档位','warn');
+    }
+    const jobs = planFiles(files, items, printers, fallback, range);
+    if (!jobs.length) return notify('没有可打印的正文','warn');
+    const bad = jobs.find(j=>j.error);
+    if (bad) return notify(bad.file.name+'：'+bad.error,'error');
+    let current = stack;
+    for (const [i,j] of jobs.entries()) {
+      const next = await printFiles([j.file], j.item, {
+        reviewed:true, copies:j.copies, collate:j.collate, pageRange:range,
+        skipBlank:!!stack.skipBlank, planned:true, firstJobs:i===0?jobs:null, more:i<jobs.length-1,
+      }, current);
+      if (!next) {
+        if (i) notify('前 '+i+' 个文件已提交，请核对队列后再补打剩余文件','warn');
+        return;
+      }
+      current=next;
+    }
+  }
+
+  // 先打时使用计划数据。分批补打时仅在选中全部剩余正文的批次出一次订单页。
+  async function sendLeadingSheet(stack, jobs, amount) {
+    const s=state.settings;
+    if (!stack || !s.autoLabel || s.labelOrder==='last' || stack.labelIssued ||
+        s.simulatePrint || boot.simulate || !jobs.length || jobs.some(j=>j.item.printer===VIRTUAL_PDF_NAME)) return;
+    const selected=new Map(jobs.map(j=>[j.file.id,j]));
+    const body=stack.files.filter(f=>f.role!=='cover');
+    if (!body.length || body.some(f=>!f.printed && !selected.has(f.id))) return;
+    const files=body.map(f=>{
+      const j=selected.get(f.id);
+      return j?{...f,ticketRow:j.row||rowFor(f,j.item,j.copies,j.pages,j.range)}:f;
+    });
+    const ok=await printLabel({...stack,files,estimated:true,printedAt:Date.now(),
+      printedPrinter:jobs[0].item.printer || defaultPrinter?.name, frozenAmount:(stack.frozenAmount||0)+amount,
+      payment:'unpaid'}, {silent:true});
+    if (!ok) throw new Error('订单页未能提交，正文已暂停。请检查订单页设置或打印机后重试。');
+  }
+
   async function printFiles(files, item, opts = {}, targetStack = null) {
     if (!files?.length) return notify('请先选择文件', 'warn');
     if (!item) return notify('没有可用的打印配置', 'error');
+    if (targetStack && !opts.reviewed && files.some(f=>f.configId || f.localCopies)) return printPlanned(targetStack,files,item);
     if (targetStack?.source === 'receive' && !opts.reviewed) {
       setSelectedStackId(targetStack.id);
       setDetailId(targetStack.id);
@@ -902,13 +959,25 @@ export function MainApp() {
     try {
       const mergePrint = opts.mergePrint === undefined ? shouldMergePrint(files) : !!opts.mergePrint;
       const batches = mergePrint ? [files] : files.map((f) => [f]);
+      let checkedSheet=false;
       const run = await runBatches(batches, (batch, bi) => preparePrint(batch, item, {
-        copies, pageRange: opts.pageRange || '', skipBlank: !!opts.skipBlank, dpi: state.settings.pdfDpi || 300,
+        copies, pageRange: opts.pageRange || '', skipBlank: !!opts.skipBlank, pdfAsImage: state.settings.pdfAsImage, dpi: state.settings.pdfDpi || 300,
         onProgress: (p) => setPrinting((prev) => prev?.jobId === jobId && prev.stage === 'render' ? ({
           ...prev, ...p, title: batches.length > 1 ? `正在准备打印 ${bi + 1}/${batches.length}` : '正在准备打印',
           detail: p.name ? `${p.name} · ${p.page || 0}/${p.pageTotal || 0} 页` : prev.detail,
         }) : prev),
-      }), (prepared, bi) => {
+      }), async (prepared, bi) => {
+        // 首个正文任务准备成功再出单，逐文件模式只在第一项传入整单计划。
+        if (!checkedSheet && targetStack && (!opts.planned || opts.firstJobs) && state.settings.autoLabel && state.settings.labelOrder!=='last') {
+          checkedSheet=true;
+          const plan=opts.firstJobs || files.filter(f=>f.role!=='cover').map(file=>({
+            file,item,copies,range:opts.pageRange,pages:prepared.files.find(f=>f.id===file.id)?.printedPages ??
+              (opts.pageRange?.trim()?parsePageRange(opts.pageRange,filePages(file)).length:filePages(file))
+          }));
+          const price=opts.firstJobs ? plan.reduce((sum,j)=>sum+j.amount,0) :
+            printCost(mergePrint?[prepared.pages]:plan.map(j=>j.pages),item,copies).amount;
+          await sendLeadingSheet(targetStack,plan,price);
+        }
         setPrinting((prev) => ({ ...prev, stage: 'spooling', percent: 80, title: '正在发送到打印机',
           detail: `${task.printer} · 第 ${bi + 1}/${batches.length} 个任务` }));
         return executePrint({
@@ -939,7 +1008,8 @@ export function MainApp() {
       const receipt = {
         id: jobId, time: now, fileIds: ids, item, copies, batchPages: run.pages, amount, coverage,
         printer: sentPrinter, autoPayment: state.settings.autoPayment,
-        archive: !remaining && (state.settings.removeAfterPrint || state.settings.autoArchive),
+        ticketRows: Object.fromEntries(sent.map(f=>[f.id,rowFor(f,item,copies,f.printedPages,opts.pageRange)])),
+        archive: !opts.more && !remaining && (state.settings.removeAfterPrint || state.settings.autoArchive),
       };
       const printedStack = targetStack && recordPrint(targetStack, receipt).stack;
       if (targetStack) historyRef.current = { undo: [], redo: [] };
@@ -956,7 +1026,7 @@ export function MainApp() {
           amount: Math.round(((prev.quick.amount || 0) + amount) * 100) / 100,
           count: (prev.quick.count || 0) + sent.length,
           printedAt: now,
-          items: [...(prev.quick.items || []), ...sent.map((f) => ({ name: f.name, pages: f.printedPages * copies }))].slice(-30),
+          items: [...(prev.quick.items || []), ...sent.map((f) => ({ name: f.name, pages: f.printedPages * copies, lastTicket:rowFor(f,item,copies,f.printedPages), printer:sentPrinter }))],
         } };
       });
       if (printedStack && !lastResult.simulated) syncErpOrder({
@@ -967,10 +1037,11 @@ export function MainApp() {
         setPrinting(null);
         return;
       }
+      if (opts.more) return printedStack;
       playTone('ok');
-      notify(`已提交 ${totalPages * copies} 页 · 覆盖率 ${(coverage * 100).toFixed(1)}%`, 'success');
+      notify(`已提交 ${totalPages * copies} 页` + (coverage === null ? ' · PDF 原生打印' : ` · 覆盖率 ${(coverage * 100).toFixed(1)}%`), 'success');
       setPrinting((prev) => prev ? ({ ...prev, stage: 'done', percent: 100, title: '打印任务已提交', detail: lastResult?.simulated ? '模拟打印完成' : '系统打印队列已接收' }) : prev);
-      setTimeout(() => setPrinting(null), 900);
+      setTimeout(() => setPrinting(p=>p?.jobId===jobId?null:p), 900);
       if (targetStack && state.settings.splitReminder && targetStack.customer && targetStack.customer !== '散客') {
         const hours = Math.max(1, Number(state.settings.splitHours) || 12);
         // 手机昵称可重复，有手机号时必须同时匹配。仅提醒确实打印过的待收订单。
@@ -979,9 +1050,10 @@ export function MainApp() {
           && now - st.printedAt < hours * 3600 * 1000);
         if (similar.length) notify(`客户「${targetStack.customer}」在 ${hours} 小时内还有 ${similar.length} 个已打印堆叠，可考虑合并收款。`, 'warn');
       }
-      if (printedStack && state.settings.autoLabel && stackPrintState(printedStack) === 'printed') {
-        setTimeout(() => printLabel(printedStack, { silent: true }), 700);
+      if (printedStack && !printedStack.labelIssued && state.settings.autoLabel && state.settings.labelOrder==='last' && !lastResult.simulated && stackPrintState(printedStack) === 'printed') {
+        await printLabel(printedStack, { silent: true });
       }
+      return printedStack;
     } catch (err) {
       setState((prev) => prev ? ({
         ...prev,
@@ -1023,6 +1095,8 @@ export function MainApp() {
     });
     try {
       const html = sheetsToHtml(payload.sheets, payload.paper, payload.landscape);
+      const imposed=payload.usedFiles.map(file=>({file,item:printItem,row:{...rowFor(file,printItem,1,filePages(file)),layout:'拼版'}}));
+      await sendLeadingSheet(target,imposed,amount);
       const result = await executePrint({
         html, images: payload.sheets.map((s) => s.dataUrl), orientations: payload.sheets.map((s) => (s.width || 0) > (s.height || 0)), item: printItem, copies: 1, paper: payload.paper, landscape: payload.landscape,
         simulate: state.settings.simulatePrint || boot.simulate, jobId,
@@ -1039,7 +1113,8 @@ export function MainApp() {
         id: jobId, time: Date.now(), fileIds: new Set(payload.usedFiles.map((f) => f.id)),
         item: printItem, copies: 1, batchPages: [payload.sheets.length], amount,
         printer: result.printer, coverage: payload.coverage || 0, autoPayment: state.settings.autoPayment,
-        archive: false,
+        ticketRows:Object.fromEntries(imposed.map(j=>[j.file.id,j.row])),
+        archive: state.settings.removeAfterPrint || state.settings.autoArchive,
       };
       historyRef.current = { undo: [], redo: [] };
       setState((prev) => {
@@ -1051,6 +1126,10 @@ export function MainApp() {
         return recordStackJob({ ...prev, tasks }, target?.id, receipt);
       });
       setImposition(null);
+      if(target && !target.labelIssued && state.settings.autoLabel && state.settings.labelOrder==='last' && !result.simulated){
+        const done=recordPrint(target,receipt).stack;
+        if(stackPrintState(done)==='printed') await printLabel(done,{silent:true});
+      }
       notify(`拼版打印已发送 ${payload.sheets.length} 页 · 覆盖率 ${((payload.coverage || 0) * 100).toFixed(1)}%`, 'success');
       setPrinting((prev) => prev ? ({ ...prev, stage: 'done', percent: 100, title: '拼版打印已提交' }) : prev);
       setTimeout(() => setPrinting(null), 900);
@@ -1061,57 +1140,79 @@ export function MainApp() {
     } finally { submitting.current = false; }
   }
 
-  async function printLabel(target, { silent = false, test = false } = {}) {
-    let stack = target;
-    if (test || !stack) {
-      if (test) {
-        stack = {
-          id: 'test_label', title: '标签测试', customer: '示例客户', files: [{ id: 'x', name: '示例文件.pdf', pages: 1, size: 0 }],
-          frozenAmount: 2, payment: 'unpaid', printedAt: Date.now(),
-        };
-      } else if (state?.quick) {
-        const q = state.quick;
-        if (!q.amount && !q.count) return notify('当前没有可打印的快捷订单', 'warn');
-        stack = {
-          id: uid('quick_'), title: '快捷打印', customer: q.customer || '散客',
-          files: (q.items || []).map((x, i) => ({ id: `q_${i}`, name: x.name, pages: x.pages || 1, size: 0 })),
-          frozenAmount: q.amount, payment: 'unpaid', printedAt: Date.now(),
-        };
-        if (!stack.files.length) stack.files = [{ id: 'q', name: '快捷打印文件', pages: 1, size: 0 }];
-      } else return;
-    }
-    const labelCheck = validateLabelPaper(printers, state.settings.labelPrinter, state.settings.labelPaper, state.settings.labelWidth, state.settings.labelHeight);
-    if (!labelCheck.ok) return notify(labelCheck.error, 'error');
-    const item = items.find((i) => i.id === stack.itemId) || items[0];
-    const data = labelDataForStack(stack, item, state.settings);
-    const qr = await makeQr(data, 320);
-    const settings = state.settings;
-    const paper = settings.labelPaper === 'auto' ? 'A4' : settings.labelPaper;
-    const pageSize = paper === 'custom' ? { width: settings.labelWidth, height: settings.labelHeight } : paper;
-    const html = labelPageHtml(data, qr, { ...settings, labelPaper: paper }, settings.labelPosition);
-    const jobId = uid('t_');
-    const task = {
-      id: jobId, kind: 'label', title: stack.title, customer: stack.customer, files: ['取件标签'],
-      state: 'printing', createdAt: Date.now(), pages: 0, amount: 0,
-      printer: settings.labelPrinter || defaultPrinter?.displayName || '系统默认',
-    };
-    setState((prev) => prev ? ({ ...prev, tasks: [task, ...prev.tasks].slice(0, 120) }) : prev);
-    const result = await window.cloudPrint.printHtml({
-      html, jobId, deviceName: settings.labelPrinter || '', color: false, copies: 1,
-      item: { paper, duplex: 'simplex', printer: settings.labelPrinter || '' },
-      pageSize, landscape: settings.labelOrientation === 'landscape',
-      simulate: settings.simulatePrint || boot.simulate,
-    }).catch((err) => ({ ok: false, error: err.message || '标签打印失败' }));
-    setState((prev) => prev ? ({
-      ...prev,
-      tasks: prev.tasks.map((t) => t.id === jobId ? ({ ...t, state: result.ok ? 'done' : 'failed', completedAt: Date.now(), error: result.error }) : t),
-      quick: (result.ok && !test && stack.id.startsWith('quick_')) ? clearedQuick(prev.quick) : prev.quick,
-    }) : prev);
-    if (result.ok) {
-      if (!silent) notify('取件标签已发送到打印机', 'success');
-    } else {
-      notify(result.error || '标签打印失败', 'error');
-    }
+  function quickTicket(q) {
+    return { id:'quick_'+q.printedAt, title:'快捷打印', delivery:q.delivery, customer:q.customer||'散客',
+      files:(q.items||[]).map((x,i)=>({...x,id:'q_'+i})), printedPrinter:q.items?.at(-1)?.printer,
+      frozenAmount:q.amount, printedAt:q.printedAt, payment:'unpaid', quickCount:q.count };
+  }
+
+  function showTicket(stack) {
+    if (!stack.files?.length) return notify('没有可生成明细的文件','warn');
+    const fallback=items.find(i=>i.id===stack.itemId)||items[0];
+    const jobs=planFiles(stack.files,items,printers,fallback);
+    if (!jobs.length || jobs.some(j=>!j.item && !j.file.lastTicket && !j.file.ticketRow))
+      return notify('请先在堆叠内选择正文档位','warn');
+    const files=jobs.map(({file,item,copies,pages})=>file.ticketRow || file.lastTicket ? file :
+      {...file,ticketRow:rowFor(file,item,copies,pages)});
+    setTicket({...stack,files,quoteAmount:stack.quoteAmount??jobs.reduce((n,j)=>n+j.amount,0),
+      printedPrinter:stack.printedPrinter||jobs.at(state.settings.labelOrder==='last'?-1:0).item?.printer});
+    setDialog('ticket');
+  }
+
+  async function printLabel(stack, { silent=false, test=false }={}) {
+    if(labelLock.current)return;
+    const settings=state.settings;
+    if(test) stack={id:'sample_000022',title:'示例订单',customer:'示例顾客',delivery:{code:'22-1',method:'自取'},
+      files:[{name:'课程讲义.pdf',pages:4,requestedCopies:18}],frozenAmount:18,
+      printedPrinter:printers.find(p=>p.isDefault&&!p.virtual)?.name || printers.find(p=>!p.virtual)?.name};
+    const quick=stack.quickCount != null && !stack.archived;
+    const original=stateRef.current.stacks.find(s=>s.id===stack.id);
+    if(!quick&&!test&&!original)return notify('订单已移除','warn');
+    if(!stack.files.length)return notify('没有可打印的文件记录','warn');
+    const item=test?{paper:'A4',color:'mono',duplex:'longEdge'}:items.find(i=>i.id===stack.itemId)||items[0];
+    const route=labelTarget(settings,stack,printers);
+    if(route.error)return notify(route.error,'error');
+    const jobId=uid('t_');
+    labelLock.current=true;
+    setLabelBusy(true);
+    try {
+      const data=sheetData(stack,item,settings);
+      const fee=test?0:labelFee(settings,original||stack);
+      data.fee=fee;
+      data.amount=Math.round((data.amount+fee)*100)/100;
+      data.printerIndex=settings.printerIndexes?.[route.device]||'';
+      if(fee)data.paid=false;
+      const qr=await makeQr(data,320);
+      const paper=route.paper;
+      const pageSize=paper==='custom'?{width:settings.labelWidth,height:settings.labelHeight}:paper;
+      const task={id:jobId,kind:'label',title:stack.title,customer:stack.customer,files:['订单页'],
+        state:'printing',createdAt:Date.now(),pages:0,amount:0,printer:route.device};
+      setState(prev=>({...prev,tasks:[task,...prev.tasks].slice(0,120)}));
+      const result=await window.cloudPrint.printHtml({
+        html:sheetHtml(data,qr,settings),jobId,deviceName:route.device,color:!!settings.labelColor,copies:1,
+        item:{paper,duplex:'simplex',printer:route.device},pageSize,landscape:settings.labelOrientation==='landscape',
+        simulate:settings.simulatePrint||boot.simulate,
+      }).catch(err=>({ok:false,error:err.message}));
+      const commit=result.ok&&!test&&!result.simulated&&!settings.simulatePrint&&!boot.simulate;
+      if(commit)historyRef.current={undo:[],redo:[]};
+      setState(prev=>{
+        const tasks=prev.tasks.map(t=>t.id===jobId?{...t,state:result.ok?'done':'failed',amount:commit?fee:0,completedAt:Date.now(),error:result.error}:t);
+        if(!commit)return {...prev,tasks};
+        if(quick){
+          const rest=prev.quick.items.slice(stack.quickCount);
+          const quickState=rest.length?{...prev.quick,items:rest,count:rest.length,amount:Math.max(0,Math.round((prev.quick.amount-stack.frozenAmount)*100)/100)}:clearedQuick(prev.quick);
+          const order={...stack,archived:true,labelIssued:true,labelCharged:fee>0,createdAt:stack.printedAt,updatedAt:Date.now(),frozenAmount:data.amount};
+          return {...prev,tasks,quick:quickState,stacks:[order,...prev.stacks]};
+        }
+        const stacks=prev.stacks.map(s=>s.id===stack.id?recordLabel(s,fee):s);
+        return {...prev,tasks,stacks};
+      });
+      if(!result.ok)return notify(result.error||'订单页打印失败','error');
+      if(!test&&!silent){setDialog(null);setTicket(null)}
+      notify(commit?'订单页已提交'+(fee?'，加收 '+money(fee):''):test?'测试页已提交':'模拟打印，不收费','success');
+      return commit;
+    }catch(err){notify('订单页失败：'+err.message,'error')}
+    finally{labelLock.current=false;setLabelBusy(false)}
   }
 
   function syncErpOrder(stack, item, amount, payment) {
@@ -1236,7 +1337,7 @@ export function MainApp() {
     }) : prev);
     setDetailId(null);
     notify(cleanup ? '堆叠已归档，已清理打印完成的文件记录' : (withLabel ? '堆叠已关闭，正在打印标签…' : '堆叠已归档'));
-    if (withLabel) printLabel(stack);
+    if (withLabel && !stack.labelIssued) showTicket(stack);
   }
 
   function closeSelected(withLabel) {
@@ -1282,7 +1383,7 @@ export function MainApp() {
     } else if (action === 'orders') {
       setDialog('stats');
     } else if (action === 'label') {
-      printLabel(stack);
+      showTicket(stack);
     } else if (action === 'print') {
       const item = items.find((i) => i.id === stack.itemId) || items[0];
       printFiles(stack.files, item, { copies: 1, skipBlank: stack.skipBlank }, stack);
@@ -1329,10 +1430,10 @@ export function MainApp() {
   }, [state?.stacks, scope, range, search]);
 
   const countByStatus = useMemo(() => {
-    const counts = { all: scopedStacks.length, unprinted: 0, printed: 0, unpaid: 0, paid: 0 };
+    const counts = { partial:0, all: scopedStacks.length, unprinted: 0, printed: 0, unpaid: 0, paid: 0 };
     for (const s of scopedStacks) {
       const status = stackPrintState(s);
-      if (status !== 'empty') counts[status === 'partial' ? 'printed' : status]++;
+      if (status !== 'empty') counts[status]++;
       const payment = stackPayState(s);
       if (payment !== 'none') counts[payment]++;
     }
@@ -1341,8 +1442,7 @@ export function MainApp() {
 
   const visibleStacks = useMemo(() => {
     const list = scopedStacks.filter((s) => {
-      if (filter === 'unprinted' && stackPrintState(s) !== 'unprinted') return false;
-      if (filter === 'printed' && !['printed', 'partial'].includes(stackPrintState(s))) return false;
+      if (['unprinted','partial','printed'].includes(filter) && stackPrintState(s)!==filter) return false;
       if (filter === 'unpaid' && stackPayState(s) !== 'unpaid') return false;
       if (filter === 'paid' && stackPayState(s) !== 'paid') return false;
       return true;
@@ -1376,6 +1476,7 @@ export function MainApp() {
     );
   }
 
+  const archivedPrinted = scope==='active' && filter==='printed' ? state.stacks.filter(s=>s.archived && stackPrintState(s)==='printed').length : 0;
   const hasFilters = !!search || filter !== 'all' || range !== 'all';
   const activeCount = state.stacks.filter((s) => !s.archived).length;
   const quick = state.quick;
@@ -1385,7 +1486,7 @@ export function MainApp() {
     <div className="app-shell" style={appearanceStyle}>
       <TitleBar version={boot.version} alwaysOnTop={state.settings.alwaysOnTop}
         onToggleAlwaysOnTop={(v) => updateSettings({ alwaysOnTop: v })} />
-      <Sidebar scope={scope} setScope={switchScope}
+      <Sidebar activeCount={activeCount} scope={scope} setScope={switchScope}
         watchDir={state.settings.watchDir} watchActive={!!state.settings.watchDir && !state.settings.watchPaused}
         onPickDirectory={pickDirectory} onOpenLabel={() => setDialog('label')}
         onOpenStats={() => setDialog('stats')} onOpenQueue={() => setQueueOpen(true)} onOpenRecover={openRecover}
@@ -1393,7 +1494,7 @@ export function MainApp() {
         onFeedback={() => window.cloudPrint.openExternal(GITHUB_ISSUES_URL)} />
 
       <main className="main-content">
-        <Header scope={scope} search={search} setSearch={setSearch}
+        <Header listView={!!state.settings.stackListView} onViewChange={(stackListView) => updateSettings({ stackListView })} scope={scope} search={search} setSearch={setSearch}
           onOpenReceive={() => setDialog('receive')} receiveRunning={receive.running}
           onNewStack={() => setDialog('newStack')} quickOpen={quickOpen} quickDetached={quickDetached}
           onToggleQuick={() => {
@@ -1430,11 +1531,12 @@ export function MainApp() {
               <OrderList onLocate={showActive} stacks={visibleStacks} onOpen={setDetailId} onRestore={restoreStack}
                 onPaid={markPaid} onContextMenu={onContextMenu} />
             ) : visibleStacks.length ? (
-              <div className="stack-grid">
+              <div className={state.settings.stackListView ? 'stack-grid stack-list' : 'stack-grid'}>
                 {visibleStacks.map((stack) => (
                   <StackCard
                     key={stack.id}
                     stack={stack}
+                    onPhonePrint={()=>printPlanned(stack,stack.files,itemForCard(stack))}
                     active={stack.id === selectedStackId}
                     item={itemForCard(stack)}
                     onCustomer={() => setCustomerPrompt({ stackId: stack.id })}
@@ -1463,6 +1565,7 @@ export function MainApp() {
             )}
 
             <div className="workbench-info">
+              {archivedPrinted>0 && <button className="tool-chip archived-printed" onClick={()=>{switchScope('archived');setFilter('printed')}}>查看全部已归档打印单（{archivedPrinted}）</button>}
               <span>{visibleStacks.length} 个{scope === 'active' ? '堆叠' : '订单'}</span>
               {scope === 'active' ? (
                 <button className="clear-workbench" disabled={!activeCount || !!closedBatch || !!printing} onClick={requestCloseAll}>
@@ -1481,7 +1584,7 @@ export function MainApp() {
                 if (!stack?.files?.length) return notify('这个堆叠还没有文件', 'warn');
                 printFiles(stack.files, item, { copies: state.quick.copies || 1, skipBlank: !!stack.skipBlank }, stack);
               }}
-              onPrintLabel={() => printLabel(null)}
+              onPrintLabel={() => state.quick.count ? setDialog('quickLabel') : notify('请先完成快捷打印','warn')}
               onOpenWindow={() => { window.cloudPrint.openQuickWindow(); setQuickOpen(false); }}
               onCustomer={() => setCustomerPrompt({ quick: true })}
               onClear={() => updateQuick(clearedQuick(quick))}
@@ -1507,7 +1610,8 @@ export function MainApp() {
           stack={detailStack} items={items} printers={printers} settings={state.settings}
           onClose={() => setDetailId(null)}
           onPrint={(files, item, opts) => printFiles(files, item, { ...opts, reviewed: true }, detailStack)}
-          onPrintLabel={(s) => printLabel(s)}
+          onPrintLabel={showTicket} onFileConfig={patchFile}
+          onPlan={(files,item,range)=>printPlanned(detailStack,files,item,range)}
           onUpdateStack={patchStack}
           onUpdateItem={patchSchemeItem}
           onReveal={(p) => p && window.cloudPrint.revealFile(p)}
@@ -1557,8 +1661,11 @@ export function MainApp() {
       />
 
       <LabelSettings
-        open={dialog === 'label'} settings={state.settings} printers={printers}
-        onClose={() => setDialog(null)} onChange={updateSettings}
+        open={['label','ticket','quickLabel'].includes(dialog)} settings={state.settings} printers={printers}
+        target={dialog==='quickLabel'?quickTicket(state.quick):dialog==='ticket'?ticket:null} busy={labelBusy}
+        onSubmit={()=>printLabel(dialog==='quickLabel'?quickTicket(state.quick):ticket)}
+        onDelivery={delivery=>{if(dialog==='ticket' && ticket){setTicket({...ticket,delivery});patchStack(ticket.id,{delivery})}else updateQuick({delivery})}}
+        onClose={() => {setDialog(null);setTicket(null)}} onChange={updateSettings}
         onPrintTest={() => printLabel(null, { test: true })} onOpenPreferences={openPrinterPreferences}
       />
 

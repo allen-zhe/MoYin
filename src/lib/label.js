@@ -26,9 +26,9 @@ export async function makeQr(data, size = 240) {
   const text = [
     '墨印',
     `订单:${data.short}`,
-    `客户:${data.customer}`,
+    ...(data.hideCustomer?[]:[`客户:${data.customer}`]),
     `页数:${data.pages}`,
-    `金额:${money(data.amount)}`,
+    ...(data.hideAmount?[]:[`金额:${money(data.amount)}`]),
     `时间:${formatDate(data.printedAt)}`,
   ].join('\n');
   return QRCode.toDataURL(text, {
@@ -53,7 +53,7 @@ export function labelInnerHtml(data, qr) {
   </div>
   <div class="lbody">
     <div class="lleft">
-      <div class="lno">${data.short}</div>
+      <div class="lno">${escapeHtml(data.short)}</div>
       <div class="lmeta"><span>客户</span><b>${escapeHtml(data.customer)}</b></div>
       <div class="lmeta"><span>页数</span><b>${data.pages} 页</b></div>
       <div class="lmeta"><span>时间</span><b>${formatDate(data.printedAt)}</b></div>
@@ -61,7 +61,7 @@ export function labelInnerHtml(data, qr) {
     </div>
     <div class="lright">
       <img class="lqr" src="${qr}" alt="二维码">
-      ${data.printerIndex ? `<div class="lprinter">#${data.printerIndex}</div>` : ''}
+      ${data.printerIndex ? `<div class="lprinter">#${escapeHtml(data.printerIndex)}</div>` : ''}
       <div class="lamount">${money(data.amount)}</div>
     </div>
   </div>
@@ -74,7 +74,7 @@ export function labelPageHtml(data, qr, settings, position) {
   const dims = paper === 'A3' ? [297, 420] : paper === 'A5' ? [148, 210] : [Number(settings.labelWidth) || 210, Number(settings.labelHeight) || 297];
   const landscape = settings.labelOrientation === 'landscape';
   const size = landscape ? [dims[1], dims[0]] : dims;
-  const scale = Number(settings.labelScale) || 1;
+  const scale = Math.max(0.1,Math.min(4, Number(settings.labelScale) || 1));
   const pos = position || settings.labelPosition || 'center';
   const [v, h] = pos.includes('-') ? pos.split('-') : pos === 'center' ? ['center', 'center'] : [pos, 'center'];
   const vMap = { top: 'flex-start', center: 'center', bottom: 'flex-end' };

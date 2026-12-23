@@ -709,6 +709,11 @@ function registerIpc() {
 
   // 主窗口是客户和累计金额的唯一持久化来源。独立窗口初始化时主动请求最新快照，
   // 避免读到防抖保存前的旧顾客或旧金额。
+  ipcMain.on('quick:label', (event) => {
+    if (event.sender !== quickWindow?.webContents) return;
+    showMainWindow();
+    mainWindow?.webContents.send('quick:label');
+  });
   ipcMain.on('quick:sync', (event, snapshot) => {
     if (event.sender === mainWindow?.webContents && quickWindow && !quickWindow.isDestroyed()) {
       quickWindow.webContents.send('quick:snapshot', snapshot);

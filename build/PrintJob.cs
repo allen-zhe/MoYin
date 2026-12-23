@@ -8,6 +8,89 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Web.Script.Serialization;
 
+internal sealed class PdfSource
+{
+    public string path { get; set; }
+    public int page { get; set; } // 1-based
+}
+
+// 每个打印任务一个进程。文档只打开一次，逐页向打印机 HDC 输出，不构造整页 PNG。
+internal sealed class PdfPrinter : IDisposable
+{
+    private const string Dll = "pdfium.dll";
+    [DllImport(Dll)] private static extern void FPDF_InitLibrary();
+    [DllImport(Dll)] private static extern void FPDF_DestroyLibrary();
+    [DllImport(Dll)] private static extern IntPtr FPDF_LoadDocument(byte[] path, IntPtr password);
+    [DllImport(Dll)] private static extern int FPDF_GetPageCount(IntPtr doc);
+    [DllImport(Dll)] private static extern void FPDF_CloseDocument(IntPtr doc);
+    [DllImport(Dll)] private static extern IntPtr FPDF_LoadPage(IntPtr doc, int index);
+    [DllImport(Dll)] private static extern void FPDF_ClosePage(IntPtr page);
+    [DllImport(Dll)] private static extern float FPDF_GetPageWidthF(IntPtr page);
+    [DllImport(Dll)] private static extern float FPDF_GetPageHeightF(IntPtr page);
+    [DllImport(Dll)] private static extern int FPDF_RenderPage(IntPtr hdc, IntPtr page, int x, int y, int width, int height, int rotate, int flags);
+    [DllImport("gdi32.dll")] private static extern int GetDeviceCaps(IntPtr dc, int index);
+    [DllImport("gdi32.dll")] private static extern int SaveDC(IntPtr dc);
+    [DllImport("gdi32.dll")] private static extern bool RestoreDC(IntPtr dc, int index);
+
+    private readonly Dictionary<string, IntPtr> docs = new Dictionary<string, IntPtr>();
+    private bool started;
+
+    public void Prepare(List<PdfSource> pages)
+    {
+        if (pages == null) return;
+        foreach (PdfSource src in pages)
+        {
+            if (src == null) continue;
+            if (!started) { FPDF_InitLibrary(); started = true; }
+            IntPtr doc;
+            if (!docs.TryGetValue(src.path, out doc))
+            {
+                doc = FPDF_LoadDocument(Encoding.UTF8.GetBytes(src.path + (char)0), IntPtr.Zero);
+                if (doc == IntPtr.Zero) throw new InvalidDataException("无法打开 PDF，请检查文件或选择作为图片打印。");
+                docs.Add(src.path, doc);
+            }
+            if (src.page < 1 || src.page > FPDF_GetPageCount(doc)) throw new InvalidDataException("PDF 页码已变化，请重新添加。");
+        }
+    }
+
+    public void Draw(Graphics graphics, PdfSource src, string scale)
+    {
+        IntPtr page = FPDF_LoadPage(docs[src.path], src.page - 1);
+        if (page == IntPtr.Zero) throw new InvalidDataException("无法读取 PDF 第 " + src.page + " 页。");
+        try
+        {
+            float w = FPDF_GetPageWidthF(page), h = FPDF_GetPageHeightF(page);
+            if (!(w > 0 && h > 0)) throw new InvalidDataException("PDF 尺寸无效。");
+            IntPtr dc = graphics.GetHdc();
+            try
+            {
+                // 用驱动返回的可打印像素范围和横纵 DPI，避免把非方形像素当成正方形。
+                int width = GetDeviceCaps(dc, 8), height = GetDeviceCaps(dc, 10);
+                double px = w * GetDeviceCaps(dc, 88) / 72.0, py = h * GetDeviceCaps(dc, 90) / 72.0;
+                if (width <= 0 || height <= 0 || px <= 0 || py <= 0) throw new InvalidOperationException("打印机未返回可用纸张尺寸。");
+                double k = scale == "actual" ? 1 : scale == "fill" ? Math.Max(width/px, height/py) : Math.Min(width/px, height/py);
+                int x = Math.Max(1, checked((int)Math.Round(px*k))), y = Math.Max(1, checked((int)Math.Round(py*k)));
+                int saved = SaveDC(dc);
+                try
+                {
+                    // FPDF_ANNOT | FPDF_PRINTING，沿用 PDFium 的 Windows EMF 输出。
+                    if (FPDF_RenderPage(dc, page, (width-x)/2, (height-y)/2, x, y, 0, 0x801) == 0)
+                        throw new InvalidOperationException("PDF 原生打印失败，请先核对已出纸页数。");
+                }
+                finally { if (saved != 0) RestoreDC(dc, saved); }
+            }
+            finally { graphics.ReleaseHdc(dc); }
+        }
+        finally { FPDF_ClosePage(page); }
+    }
+
+    public void Dispose()
+    {
+        foreach (IntPtr doc in docs.Values) FPDF_CloseDocument(doc);
+        if (started) FPDF_DestroyLibrary();
+    }
+}
+
 internal sealed class JobConfig
 {
     public string printer { get; set; }
@@ -16,6 +99,7 @@ internal sealed class JobConfig
     public bool color { get; set; }
     public string duplex { get; set; }
     public int copies { get; set; }
+    public List<PdfSource> pdfPages { get; set; }
     public List<string> images { get; set; }
     public bool? collate { get; set; }
     public List<int> pageOrder { get; set; }
@@ -57,8 +141,11 @@ internal static class PrintJob
 
         try
         {
+            using (var pdf = new PdfPrinter())
             using (var doc = new PrintDocument())
             {
+                if (cfg.pdfPages != null && cfg.pdfPages.Count != cfg.images.Count) throw new InvalidDataException("PDF 页序不匹配。");
+                pdf.Prepare(cfg.pdfPages);
                 doc.PrintController = new StandardPrintController();
                 doc.PrinterSettings.PrinterName = cfg.printer;
                 if (!doc.PrinterSettings.IsValid)
@@ -145,7 +232,9 @@ internal static class PrintJob
                 doc.PrintPage += (sender, e) =>
                 {
                     int imageIndex = pageOrder[Math.Min(index, pageOrder.Count - 1)];
-                    if (imageIndex >= 0 && imageIndex < cfg.images.Count)
+                    if (imageIndex >= 0 && cfg.pdfPages != null && cfg.pdfPages[imageIndex] != null)
+                        pdf.Draw(e.Graphics, cfg.pdfPages[imageIndex], cfg.scale);
+                    else if (imageIndex >= 0 && imageIndex < cfg.images.Count)
                     {
                         if (loadedImage == null || loadedIndex != imageIndex)
                         {

@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { FolderOpen, Keyboard, Monitor, Smartphone, Info, ExternalLink, Github, PlugZap, Plus, Trash2 } from 'lucide-react';
+import { Palette, Printer, Tags, BookOpen, FolderOpen, Keyboard, Monitor, Smartphone, Info, ExternalLink, Github, PlugZap, Plus, Trash2 } from 'lucide-react';
 import { Appearance } from './Appearance.jsx';
 import { Modal, Toggle, Button, Select } from './ui.jsx';
 import { APP_NAME, APP_NAME_EN, APP_VERSION, GITHUB_ISSUES_URL, GITHUB_URL, LICENSE_NAME, UPSTREAM_NOTE } from '../lib/constants.js';
@@ -82,14 +82,14 @@ export function AppSettings({ open, settings, receive, initialAnchor, priceUnloc
   const update = (patch) => onChange?.({ ...settings, ...patch });
   const securityLocked = !!(security?.enabled && security?.credential && !priceUnlocked);
   const sections = [
-    { id: 'price', label: '打印价格与项目' },
-    { id: 'binding', label: '装订与封面' },
-    { id: 'print', label: '打印与归档' },
-    { id: 'appearance', label: '外观与配色' },
-    { id: 'shortcut', label: '快捷键与启动' },
-    { id: 'receive', label: '手机传输' },
-    { id: 'erp', label: 'ERP 接口（预留）' },
-    { id: 'about', label: '开源与关于' },
+    { id: 'price', icon: Tags, label: '打印价格与项目' },
+    { id: 'binding', icon: BookOpen, label: '装订与封面' },
+    { id: 'print', icon: Printer, label: '打印与归档' },
+    { id: 'appearance', icon: Palette, label: '外观与配色' },
+    { id: 'shortcut', icon: Keyboard, label: '快捷键与启动' },
+    { id: 'receive', icon: Smartphone, label: '手机传输' },
+    { id: 'erp', icon: PlugZap, label: 'ERP 接口（预留）' },
+    { id: 'about', icon: Info, label: '开源与关于' },
   ];
 
   return (
@@ -97,7 +97,7 @@ export function AppSettings({ open, settings, receive, initialAnchor, priceUnloc
       <div className="settings-layout">
         <nav className="settings-nav">
           {sections.map((s) => (
-            <button key={s.id} type="button" className={anchor === s.id ? 'active' : ''} onClick={() => setAnchor(s.id)}>{s.label}</button>
+            <button key={s.id} type="button" className={anchor === s.id ? 'active' : ''} onClick={() => setAnchor(s.id)}><s.icon size={16} />{s.label}</button>
           ))}
         </nav>
         <div className="settings-content" key={anchor}>
@@ -135,9 +135,13 @@ export function AppSettings({ open, settings, receive, initialAnchor, priceUnloc
 
           {anchor === 'print' ? (
             <>
+              <h4>PDF 打印方式</h4>
+              <Row label="PDF 作为图片打印" hint="默认原生打印，清晰度由打印机属性控制。出现缺字或排版异常时再开启。">
+                <Toggle checked={!!settings.pdfAsImage} onChange={(v) => update({ pdfAsImage: v })} label="PDF 作为图片打印" />
+              </Row>
               <h4>打印后处理</h4>
               <Row label="打印后自动归档" hint="打印完成后立即把堆叠移入“已归档”，避免列表越积越多"><Toggle checked={settings.autoArchive} onChange={(v) => update({ autoArchive: v })} label="打印后自动归档" /></Row>
-              <Row label="自动打标签" hint="打印完成后自动生成并打印取件标签"><Toggle checked={settings.autoLabel} onChange={(v) => update({ autoLabel: v })} label="自动打标签" /></Row>
+              <Row label="自动打标签" hint="每个堆叠一次，先后顺序在「订单页与标签」中设置"><Toggle checked={settings.autoLabel} onChange={(v) => update({ autoLabel: v })} label="自动打标签" /></Row>
               <Row label="会员自动收款" hint="已关联会员的订单打印后自动记为已收款"><Toggle checked={settings.autoPayment} onChange={(v) => update({ autoPayment: v })} label="会员自动收款" /></Row>
               <Row label="入队后退出堆叠" hint="提交打印后立即归档当前堆叠，不再追加文件"><Toggle checked={settings.removeAfterPrint} onChange={(v) => update({ removeAfterPrint: v })} label="入队后退出堆叠" /></Row>
               <Row label="打印后删除接收件" hint="完整提交后仅清理未修改的手机上传正文，保留手工追加的本地文件"><Toggle checked={settings.deleteAfterScan} onChange={(v) => update({ deleteAfterScan: v })} label="打印后删除接收件" /></Row>
@@ -151,8 +155,8 @@ export function AppSettings({ open, settings, receive, initialAnchor, priceUnloc
               </Row>
               <h4>堆叠显示</h4>
               <Row label="重复文件标红" hint="仅检查工作台中的相同路径或同名文件，忽略已归档订单"><Toggle checked={settings.duplicateHighlight} onChange={(v) => update({ duplicateHighlight: v })} label="重复文件标红" /></Row>
-              <h4>输出质量</h4>
-              <Row label="PDF / 图片渲染分辨率" hint="自动：文档 300 DPI、照片 600 DPI，兼顾速度与清晰度">
+              <h4>图片与拼版</h4>
+              <Row label={settings.pdfAsImage ? '图片与 PDF 渲染分辨率' : '图片与拼版渲染分辨率'} hint="仅影响图片、拼版和位图输出，不改变打印机属性。">
                 <Select value={String(settings.pdfDpi || 300)} onChange={(e) => update({ pdfDpi: e.target.value === 'auto' ? 'auto' : Number(e.target.value) })} className="quality-select">
                   <option value="auto">自动（文档 300 / 照片 600）</option>
                   <option value="150">150 DPI（标准）</option>

@@ -52,7 +52,7 @@ export function changeCustomer(state, target, { add, removeId, selection }) {
 }
 
 export function clearedQuick(quick) {
-  return { ...quick, ...customerFields(null), amount: 0, count: 0, items: [], printedAt: 0 };
+  return { ...quick, delivery:undefined, ...customerFields(null), amount: 0, count: 0, items: [], printedAt: 0 };
 }
 
 // 只丢弃本地草稿，保留手机来单、打印回执和关联流水（含退款）。

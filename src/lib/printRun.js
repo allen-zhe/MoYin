@@ -18,6 +18,7 @@ export async function runBatches(batches, prepare, submit) {
   const paths = [];
   let result;
   let coverageSum = 0;
+  let coverageKnown = true;
   let error = '';
   let canceled = false;
   // 提前准备下一批。当前批取消后可能无人 await 下一批，先挂错误处理。
@@ -40,6 +41,7 @@ export async function runBatches(batches, prepare, submit) {
       if (result.virtual && result.pdfPath) paths.push(result.pdfPath);
       sent.push(...prepared.files);
       pages.push(prepared.pages);
+      if (prepared.coverage === null) coverageKnown = false;
       coverageSum += (prepared.coverage || 0) * prepared.pages;
     } catch (err) {
       error = batches[i].map((f) => f.name).join('、') + ' 提交失败，' + (err.message || String(err));
@@ -51,6 +53,6 @@ export async function runBatches(batches, prepare, submit) {
   const remaining = batches.flat().length - sent.length;
   const message = [error || (canceled ? '已取消' : ''), remaining && sent.length
     ? '已提交 ' + sent.length + ' 个文件，另有 ' + remaining + ' 个未提交。请核对记录后再补打。' : ''].filter(Boolean).join(' ');
-  return { sent, pages, totalPages, coverage: totalPages ? coverageSum / totalPages : 0,
+  return { sent, pages, totalPages, coverage: !coverageKnown ? null : totalPages ? coverageSum / totalPages : 0,
     paths, result, canceled, error, message, remaining };
 }

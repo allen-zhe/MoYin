@@ -49,7 +49,7 @@ export function QuickPanel({
         try { await onPrintLabel(); } finally { setLabelBusy(false); }
       }}>
         <Tags size={18} strokeWidth={1.8} />
-        {labelBusy ? '正在打印…' : '打印取件标签'}
+        {labelBusy ? '正在打印…' : '预览并打印订单页'}
         {quick.count ? <span className="quick-label-count">{quick.count}</span> : null}
       </button>
 

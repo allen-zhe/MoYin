@@ -86,11 +86,32 @@ async function printImages(job, context = {}) {
     return { ok: true, simulated: true, pages: pageOrder.length, printer: job.deviceName || job.item?.printer || '' };
   }
   const helper = printJobHelper();
+  if (job.pdfPages && (!helper || !fs.existsSync(path.join(path.dirname(helper), 'pdfium.dll'))))
+    return { ok:false, error:'缺少 PDF 原生打印组件，请修复安装或开启「PDF 作为图片打印」。' };
   if (!helper) return { fallback: true };
+  if (job.pdfPages && (!Array.isArray(job.pdfPages) || job.pdfPages.length !== sourceImages.length))
+    return { ok:false, error:'PDF 打印页序不匹配。' };
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moprint-job-'));
   try {
+    // 每个原件只检查一次。若入单后被覆盖，旧页码和计价可能已经失效。
+    const checked = new Set();
     const imagePaths = [];
     for (let i = 0; i < sourceImages.length; i += 1) {
+      const pdf = job.pdfPages?.[i];
+      if (pdf) {
+        if (!path.isAbsolute(pdf.path) || path.extname(pdf.path).toLowerCase() !== '.pdf' ||
+            !Number.isSafeInteger(pdf.page) || pdf.page < 1) throw new Error('PDF 打印参数无效。');
+        if (!checked.has(pdf.path)) {
+          const stat = await fs.promises.stat(pdf.path);
+          if (!stat.isFile() || (pdf.size != null && stat.size !== pdf.size) ||
+              (pdf.mtime != null && Math.abs(pdf.mtime - stat.mtimeMs) > 1)) {
+            throw new Error('PDF 已变更，请重新添加文件并核对页数。');
+          }
+          checked.add(pdf.path);
+        }
+        imagePaths.push('');
+        continue;
+      }
       const src = sourceImages[i];
       const comma = String(src).indexOf(',');
       const meta = comma >= 0 ? String(src).slice(0, comma) : '';
@@ -120,6 +141,7 @@ async function printImages(job, context = {}) {
       collate: collateOn,
       pageOrder,
       images: imagePaths,
+      pdfPages: job.pdfPages || null,
     };
     if (job.outputFile) config.outputFile = job.outputFile;
     if (job.devmode) {
@@ -131,7 +153,7 @@ async function printImages(job, context = {}) {
     fs.writeFileSync(configFile, JSON.stringify(config), 'utf8');
     if (context.onProgress) context.onProgress({ stage: 'spooling', percent: 35, printer: config.printer });
     const result = await new Promise((resolve) => {
-      execFile(helper, [configFile], { windowsHide: true, timeout: 180000, maxBuffer: 2 * 1024 * 1024 }, (err, stdout, stderr) => {
+      execFile(helper, [configFile], { windowsHide: true, timeout: job.pdfPages ? Math.max(180000, Math.min(1800000, pageOrder.length * 10000)) : 180000, maxBuffer: 2 * 1024 * 1024 }, (err, stdout, stderr) => {
         if (err) resolve({ ok: false, error: (stderr || err.message || '打印失败').trim() });
         else resolve({ ok: true, printer: config.printer, pages: pageOrder.length });
       });
