@@ -6,6 +6,7 @@ const { buildPrintOrder, buildOrientationOrder } = require('./printOrder');
 const PAPER_POINTS = {
   A3: [841.89, 1190.55],
   A4: [595.28, 841.89],
+  B5: [515.91, 728.50],
   A5: [419.53, 595.28],
   LETTER: [612, 792],
   '5寸': [252, 360],

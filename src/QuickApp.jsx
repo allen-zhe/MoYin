@@ -1,3 +1,4 @@
+import { storePrinters, resolveDevices } from './lib/devices.js';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Minus, X, Printer, Smartphone, Pin } from 'lucide-react';
 import { activeAccent, themeStyle } from './lib/appearance.js';
@@ -34,7 +35,15 @@ export function QuickApp() {
   }, []);
 
   useEffect(() => {
-    const off = window.cloudPrint.onQuickSnapshot(({ quick: snapshot, customers: list, accent: color }) => {
+    const off = window.cloudPrint.onQuickSnapshot(({ quick: snapshot, customers: list, accent: color,devices,schemes,activeId }) => {
+      if(devices)setPrinters(devices);
+      const scheme=schemes?.find(s=>s.id===activeId);
+      if(scheme)setItems(prev=>{
+        // 刷新设备信息时保留独立窗口内已经拖动的顺序。
+        const next=scheme.items.slice(0,12);
+        const ordered=prev.map(i=>next.find(n=>n.id===i.id)).filter(Boolean);
+        return [...ordered,...next.filter(n=>!ordered.includes(n))];
+      });
       setAccent(color);
       setQuick((prev) => ({ ...snapshot, copies: prev.copies }));
       setCustomers(list || []);
@@ -47,11 +56,12 @@ export function QuickApp() {
         stateRef.current = boot.state;
         setQuick(boot.state.quick || quick);
         setCustomers(boot.state.customers || []);
-        window.cloudPrint.notifyQuickReady();
         setPinned(!!boot.state.settings?.quickAlwaysOnTop);
         const scheme = boot.state.schemes.find((s) => s.id === boot.state.activeSchemeId) || boot.state.schemes[0];
         setItems(scheme.items.slice(0, 12));
-        setPrinters(withVirtualPrinter(await window.cloudPrint.listPrinters()));
+        const raw=withVirtualPrinter(await window.cloudPrint.listPrinters());
+        setPrinters(storePrinters(raw,resolveDevices(raw,boot.state)));
+        window.cloudPrint.notifyQuickReady();
       } catch (err) {
         notify(err.message || '启动失败', 'error');
       }
@@ -72,6 +82,7 @@ export function QuickApp() {
     if (printing || submitting.current) return notify('已有任务正在提交，请稍后重试', 'warn');
     const check = validateItem(item, printers);
     if (!check.ok) return notify(check.error, 'error');
+    if(!item.printer&&check.printer.managed)item={...item,printer:check.printer.name};
     submitting.current = true;
     const copies = Math.max(1, Math.min(99, Math.floor(Number(quick.copies)) || 1));
     const jobId = uid('t_');

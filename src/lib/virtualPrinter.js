@@ -15,6 +15,7 @@ export const VIRTUAL_PDF_PRINTER = {
     papers: [
       paper('A3', 1169, 1654),
       paper('A4', 827, 1169),
+      paper('B5', 717, 1012),
       paper('A5', 583, 827),
       paper('5寸', 350, 500),
       paper('6寸', 400, 600),

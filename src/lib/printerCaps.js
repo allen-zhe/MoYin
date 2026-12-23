@@ -2,6 +2,7 @@ const PAPER_MM = {
   A4: [210, 297],
   A3: [297, 420],
   A5: [148, 210],
+  B5: [182, 257],
   Letter: [215.9, 279.4],
   '5寸': [89, 127],
   '6寸': [102, 152],
@@ -22,7 +23,9 @@ function paperMatches(cap, name) {
   const paper = String(name || '').toUpperCase();
   if (!cap) return false;
   const capName = String(cap.name || '').toUpperCase();
-  if (capName.includes(paper)) return true;
+  // Windows B5 使用 JIS 182×257 mm，不能把 ISO B5 (176×250) 当成同一纸型。
+  if (paper==='B5' && !cap.width && !cap.height) return /\bB5\b/.test(capName) && !capName.includes('ISO');
+  if (paper!=='B5' && capName.includes(paper)) return true;
   if ((PAPER_ALIASES[paper] || []).some((alias) => capName.includes(alias))) return true;
   const mm = PAPER_MM[paper];
   if (!mm) return false;
@@ -38,8 +41,17 @@ export function isVirtualPrinter(printer) {
   return /microsoft\s+(print\s+to\s+pdf|xps)|onenote|send\s+to|fax|adobe\s+pdf|pdf24|cutepdf|dopdf|moprint/i.test(name);
 }
 
+export function supportsDuplex(printer,paper) {
+  const caps=printer?.capabilities;
+  if(!caps)return true;
+  if(!caps.canDuplex)return false;
+  return !Array.isArray(caps.duplexPapers) || caps.duplexPapers.includes(paper);
+}
+
 export function choosePrinter(item, printers) {
   if (!printers?.length) return '';
+  if(printers.some(p=>p.managed)) printers=printers.filter(p=>!p.virtual);
+  if(!printers.length)return "";
   const physical = printers.filter((p) => p.capabilities && !isVirtualPrinter(p));
   const candidates = physical.length ? physical : printers.filter((p) => p.capabilities);
   if (!candidates.length) return (printers.find((p) => p.isDefault) || printers[0]).name;
@@ -47,7 +59,7 @@ export function choosePrinter(item, printers) {
   const colorOk = (p) => item.color === 'color'
     ? !!p.capabilities.supportsColor
     : !p.capabilities.supportsColor;
-  const duplexOk = (p) => item.duplex === 'simplex' || !!p.capabilities.canDuplex;
+  const duplexOk = (p) => !item.duplex || item.duplex === 'simplex' || supportsDuplex(p,item.paper);
 
   // Never choose a printer that cannot feed the requested paper if any
   // capable printer exists. This keeps A3 jobs off A4-only mono printers.
@@ -76,18 +88,21 @@ export function assignPrintersToItems(items, printers) {
 export function printerFor(printers, name) {
   if (!printers?.length) return null;
   if (name) {
-    const found = printers.find((p) => p.name === name || p.displayName === name);
+    const found = printers.find(p=>p.name===name) || printers.find(p=>!p.managed && p.displayName===name);
     if (found) return found;
+    return null;
   }
+  if(printers.some(p=>p.managed))return printers.find(p=>p.isDefault&&!p.virtual)||null;
   return printers.find((p) => p.isDefault) || printers[0];
 }
 
 // WF-3720 通用驱动枚举了 A2/A3 等虚拟表单，实际进纸宽度只有 216mm。
 function limitedWidth(printer) {
-  return /\bWF[- ]?3720\b/i.test([printer?.name,printer?.displayName,printer?.driverName].join(' '));
+  return (!printer?.managed||!printer.capabilities) && /\bWF[- ]?3720\b/i.test([printer?.name,printer?.displayName,printer?.driverName].join(' '));
 }
 
 export function supportsPaper(printer, paper) {
+  if(printer?.managed&&!printer.virtual&&printer.capabilities?.papers)return printer.capabilities.papers.some(p=>p.name===paper);
   if (limitedWidth(printer) && ['A2','A3'].includes(String(paper).toUpperCase())) return false;
   const caps = printer?.capabilities;
   if (!caps || !Array.isArray(caps.papers) || !caps.papers.length) return true;
@@ -107,11 +122,13 @@ export function maxPaperName(printer) {
   return `${Math.round(best.width / INCH * 25.4)}×${Math.round(best.height / INCH * 25.4)} mm`;
 }
 
-export function capabilitySummary(printer) {
+export function capabilitySummary(printer,paper) {
   const caps = printer?.capabilities;
+  if(!printer)return '未启用或设备已断开';
   if (!caps) return '驱动能力未知';
   const color = caps.supportsColor ? '彩色' : '黑白';
-  const duplex = caps.canDuplex ? '支持双面' : '仅单面';
+  const duplex = paper ? (supportsDuplex(printer,paper)?paper+' 可双面':paper+' 仅单面') : caps.canDuplex ? '支持双面' : '仅单面';
+  if(printer.managed&&!printer.virtual)return [color,paper&&!supportsPaper(printer,paper)?'不支持 '+paper:duplex,caps.papers.map(p=>p.name).join('/')].join(' · ');
   const max = maxPaperName(printer);
   return `${color} · ${duplex}${max ? ` · 最大 ${max}` : ''}`;
 }
@@ -119,7 +136,7 @@ export function capabilitySummary(printer) {
 export function validateItem(item, printers) {
   const explicit = item?.printer ? printers?.find((p) => p.name === item.printer) : null;
   if (item?.printer && !explicit) {
-    return { ok: false, error: `打印项目指定的打印机「${item.printer}」已不存在，请在打印设置中重新选择。` };
+    return { ok: false, error: `打印项目指定的打印机「${item.printer}」未启用或已断开，请在打印机管理中检查。` };
   }
   const printer = explicit || printerFor(printers, item?.printer);
   const caps = printer?.capabilities;
@@ -138,8 +155,8 @@ export function validateItem(item, printers) {
       error: `打印项「${item.name || ''}」是彩色，但打印机「${printer.displayName}」是黑白机。请在打印设置里把该项目改成黑白，或换成彩色打印机。`,
     };
   }
-  if (item.duplex && item.duplex !== 'simplex' && !caps.canDuplex) {
-    return { ok: false, printer, error: `打印机「${printer.displayName}」不支持自动双面。` };
+  if (item.duplex && item.duplex !== 'simplex' && !supportsDuplex(printer,item.paper)) {
+    return { ok: false, printer, error: `打印机「${printer.displayName}」不支持 ${item.paper} 自动双面，请选择单面或更换打印机。` };
   }
   return { ok: true, printer };
 }
@@ -156,6 +173,10 @@ export function validateLabelPaper(printers, printerName, paper, width, height) 
     return { ok: false, printer, error: `标签打印机「${printer.displayName}」不支持 ${paper}。` };
   }
   if (paper === 'custom') {
+    if(printer.managed && !printer.virtual && !caps.papers.some(p=>{
+      const dimensions=PAPER_MM[p.name];
+      return dimensions && Math.min(width,height)<=dimensions[0]+1 && Math.max(width,height)<=dimensions[1]+1;
+    })) return {ok:false,error:'自定义纸张超出门店设置的纸张范围'};
     const mmW = Number(width) || 0;
     const mmH = Number(height) || 0;
     if (caps.maxWidth && caps.maxHeight) {

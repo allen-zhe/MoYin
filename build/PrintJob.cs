@@ -311,6 +311,12 @@ internal static class PrintJob
         }
         foreach (PaperSize paper in settings.PaperSizes)
         {
+            // B5 uses JIS dimensions. Some drivers list both ISO B5 and JIS B5.
+            if (wanted == "B5")
+            {
+                if (Math.Abs(paper.Width - 717) <= 8 && Math.Abs(paper.Height - 1012) <= 8) return paper;
+                continue;
+            }
             if (paper.PaperName == null) continue;
             string paperName = paper.PaperName.ToUpperInvariant();
             foreach (string alias in aliases)
@@ -323,6 +329,7 @@ internal static class PrintJob
         switch (wanted)
         {
             case "A3": return new PaperSize("A3", 1169, 1654);
+            case "B5": return new PaperSize("B5", 717, 1012);
             case "A5": return new PaperSize("A5", 583, 827);
             case "5寸": return new PaperSize("9x13cm", 350, 500);
             case "6寸": return new PaperSize("10x15cm", 400, 600);

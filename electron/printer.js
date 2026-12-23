@@ -33,6 +33,7 @@ async function listPrinters(win) {
 
 function normalizePageSize(size) {
   if (!size) return 'A4';
+  if (size==='B5') return {width:182000,height:257000};
   if (typeof size === 'string') return size;
   return {
     width: Math.round(Number(size.width) * 1000),
@@ -70,7 +71,7 @@ function printJobHelper() {
 
 function imagesToHtml(job) {
   const paper = job.pageSize || job.item?.paper || 'A4';
-  const size = paper === 'A3' ? '297mm 420mm' : paper === 'A5' ? '148mm 210mm' : '210mm 297mm';
+  const size = paper === 'A3' ? '297mm 420mm' : paper === 'B5' ? '182mm 257mm' : paper === 'A5' ? '148mm 210mm' : '210mm 297mm';
   return `<!doctype html><html><head><meta charset="utf-8"><style>@page{size:${size};margin:0}html,body{margin:0;padding:0}.sheet{width:100%;height:100vh;page-break-after:always;display:flex;align-items:center;justify-content:center}.sheet img{max-width:100%;max-height:100%;object-fit:contain}</style></head><body>${(job.images || []).map((src) => `<div class="sheet"><img src="${src}"></div>`).join('')}</body></html>`;
 }
 

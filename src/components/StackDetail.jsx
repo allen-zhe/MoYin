@@ -213,13 +213,14 @@ export function StackDetail({
                   value={cfg.printer || ''}
                   onClick={(e) => e.stopPropagation()}
                   onChange={(e) => { e.stopPropagation(); onUpdateItem?.(cfg.id, { printer: e.target.value }); }}
-                  title={capabilitySummary(printerFor(printers, cfg.printer))}
+                  title={capabilitySummary(printerFor(printers, cfg.printer),cfg.paper)}
                 >
-                  <option value="">系统默认</option>
+                  <option value="">{printers.some(p=>p.managed)?'门店默认':'系统默认'}</option>
+                  {cfg.printer && !printers.some(p=>p.name===cfg.printer) && <option hidden disabled value={cfg.printer}>请重新选择</option>}
                   {printers.map((p) => <option key={p.name} value={p.name}>{p.displayName}</option>)}
                 </select>
               </span>
-              <span className="detail-item-cap" style={!validateItem(cfg, printers).ok ? {color:'#ba3325'} : undefined}>{!validateItem(cfg, printers).ok && '不匹配 · '}{capabilitySummary(printerFor(printers, cfg.printer))}</span>
+              <span className="detail-item-cap" style={!validateItem(cfg, printers).ok ? {color:'#ba3325'} : undefined}>{!validateItem(cfg, printers).ok && '不匹配 · '}{capabilitySummary(printerFor(printers, cfg.printer),cfg.paper)}</span>
               <span className="detail-item-meta">
                 <span>{cfg.paper} · {cfg.duplex === 'simplex' ? '单面' : cfg.duplex === 'shortEdge' ? '双面短边翻转' : '双面长边翻转'}</span>
                 <b>{money(cfg.price)}<em>/{cfg.unit || '面'}</em></b>
@@ -329,7 +330,7 @@ export function StackDetail({
                   {file.role!=='cover' && <div className="file-options" onClick={e=>e.stopPropagation()} onDoubleClick={e=>e.stopPropagation()} onKeyDown={e=>e.stopPropagation()}>
                     <select title="此文件的打印档位" value={file.configId||''} onChange={e=>onFileConfig(stack.id,file.id,{configId:e.target.value})}>
                       <option value="">{requested?'按手机要求':'跟随当前档位'}{planned?.item?' · '+planned.item.name:''}</option>
-                      {items.map(i=><option key={i.id} value={i.id}>{i.name} · {i.printer||'系统默认'}</option>)}
+                      {items.map(i=><option key={i.id} value={i.id}>{i.name} · {printerFor(printers,i.printer)?.displayName||'设备不可用'}</option>)}
                     </select>
                     <input title="此文件份数，留空跟随默认值" type="number" min="1" max="99" placeholder={String(requestedPrint?.copies||1)} value={file.localCopies||''} onChange={e=>onFileConfig(stack.id,file.id,{localCopies:e.target.value?Math.max(1,Math.min(99,Math.floor(+e.target.value))):null})}/>份
                     {planned?.error && <small>{planned.error}</small>}
@@ -365,7 +366,7 @@ export function StackDetail({
               {mixed ? <span className="chip chip-warn">含不同规格，请按规格分组打印</span> : (
                 <span className="summary-amount">预估打印费 {money(estimate.amount)} <em>（每份 {estimate.count} {item?.unit || '面'} × {copies} 份）</em></span>
               )}
-              {item ? <span className="summary-config">· {item.name} · {printers.find((p) => p.name === item.printer)?.displayName || item.printer || printers.find((p) => p.isDefault)?.displayName || '系统默认打印机'}</span> : null}
+              {item ? <span className="summary-config">· {item.name} · {printerFor(printers,item.printer)?.displayName || '请重新选择打印机'}</span> : null}
               </>}
               {stack.phone ? <span className="summary-config">· 手机 {stack.phone}</span> : null}
               {stack.quoteAmount != null ? <span className="summary-config">· 手机整单预估 {money(stack.quoteAmount)}</span> : null}

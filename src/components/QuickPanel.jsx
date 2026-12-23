@@ -15,7 +15,9 @@ export function QuickPanel({
   const [labelBusy, setLabelBusy] = useState(false);
   const [dragSlot, setDragSlot] = useState(-1);
   const displayPrinter = (item) => {
-    const exact = item?.printer ? printers.find((p) => p.name === item.printer || p.displayName === item.printer) : null;
+    const exact = item?.printer ? printers.find((p) => p.name === item.printer) : null;
+    if(item?.printer && !exact)return '设备不可用，请重新选择';
+    if(!exact&&printers.some(p=>p.managed)&&!printers.some(p=>p.isDefault))return '默认设备未连接';
     return exact?.displayName || printers.find((p) => p.isDefault)?.displayName || printers[0]?.displayName || '系统默认打印机';
   };
 

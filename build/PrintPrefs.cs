@@ -236,6 +236,7 @@ internal static class PrintPrefs
             case "A3": return 8;
             case "A4": return 9;
             case "A5": return 11;
+            case "B5": return 13;
             default: return 0;
         }
     }
@@ -261,6 +262,7 @@ internal static class PrintPrefs
             case 8: return "A3";
             case 9: return "A4";
             case 11: return "A5";
+            case 13: return "B5";
             default: return "";
         }
     }

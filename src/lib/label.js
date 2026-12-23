@@ -71,7 +71,7 @@ export function labelInnerHtml(data, qr) {
 
 export function labelPageHtml(data, qr, settings, position) {
   const paper = String(settings.labelPaper || 'A4').toUpperCase();
-  const dims = paper === 'A3' ? [297, 420] : paper === 'A5' ? [148, 210] : [Number(settings.labelWidth) || 210, Number(settings.labelHeight) || 297];
+  const dims = paper === 'A3' ? [297, 420] : paper === 'B5' ? [182,257] : paper === 'A5' ? [148, 210] : [Number(settings.labelWidth) || 210, Number(settings.labelHeight) || 297];
   const landscape = settings.labelOrientation === 'landscape';
   const size = landscape ? [dims[1], dims[0]] : dims;
   const scale = Math.max(0.1,Math.min(4, Number(settings.labelScale) || 1));

@@ -42,7 +42,7 @@ const SCOPES = [
   { value: 'all', label: '订单记录', icon: Files },
 ];
 
-export function Sidebar({ activeCount, scope, setScope, onOpenStats, onOpenRecover, onOpenQueue, onOpenLabel,
+export function Sidebar({ activeCount, scope, setScope, onOpenStats, onOpenRecover, onOpenQueue, onOpenLabel, onPrinters,
   watchActive, watchDir, onPickDirectory, onSettings, onAbout, onFeedback }) {
   return (
     <nav className="sidebar" aria-label="主导航">
@@ -54,6 +54,7 @@ export function Sidebar({ activeCount, scope, setScope, onOpenStats, onOpenRecov
         ))}
       </div>
       <div className="nav-label">门店工具</div>
+      <button className="soft-btn" onClick={onPrinters}><span className="nav-symbol green"><Settings2 /></span>打印机管理</button>
       <button className="soft-btn" onClick={onOpenQueue}><span className="nav-symbol indigo"><Printer /></span>打印队列</button>
       <button className="soft-btn" onClick={onOpenLabel} title="设置纸质取件凭条的打印机、纸张和位置"><span className="nav-symbol orange"><Tags /></span>订单页与标签</button>
       <button className="soft-btn" onClick={onOpenRecover} title="手工登记收款、补收或退款"><span className="nav-symbol green"><Wallet /></span>收款与退款</button>

@@ -59,7 +59,7 @@ export function sheetHtml(d, qr, s) {
   const fields=s.labelFields || {};
   const cell=v=>'<td>'+esc(v)+'</td>';
   const size=s.labelPaper==='custom' ? [Number(s.labelWidth)||210,Number(s.labelHeight)||297] :
-    s.labelPaper==='A3' ? [297,420] : s.labelPaper==='A5' ? [148,210] : [210,297];
+    s.labelPaper==='A3' ? [297,420] : s.labelPaper==='B5' ? [182,257] : s.labelPaper==='A5' ? [148,210] : [210,297];
   if(s.labelOrientation==='landscape') size.reverse();
   const pic=/^data:image\/(png|jpeg|webp);base64,[a-z0-9+/=]+$/i.test(s.labelPicture||'') ? s.labelPicture : '';
   const cols=[

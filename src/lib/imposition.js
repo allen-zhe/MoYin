@@ -3,6 +3,7 @@ import { analyzeCanvas, loadImage, toLocalUrl } from './pdf.js';
 const PAPER = {
   A4: [210, 297],
   A3: [297, 420],
+  B5: [182, 257],
   A5: [148, 210],
   Letter: [215.9, 279.4],
 };

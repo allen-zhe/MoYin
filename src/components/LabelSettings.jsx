@@ -53,9 +53,10 @@ export function LabelSettings({open,settings:s,printers,onClose,onChange,onPrint
         <label>订单页顺序<select value={s.labelOrder || 'first'} onChange={e=>onChange({labelOrder:e.target.value})}><option value="first">第一张 · 正文之前</option><option value="last">最后一张 · 正文之后</option></select></label>
         <small>按提交顺序排列。先打时金额和用纸为预估，跨设备出纸顺序由打印机决定。</small>
         {toggle('labelFollow',s.labelOrder==='last'?'跟随最后一台正文打印机':'跟随第一台正文打印机')}
-        {!s.labelFollow && <label>输出设备<select value={s.labelPrinter||''} onChange={e=>onChange({labelPrinter:e.target.value})}><option value="">系统默认</option>{native.map(p=><option key={p.name} value={p.name}>{p.displayName||p.name}</option>)}</select></label>}
+        {!s.labelFollow && <label>输出设备<select className="label-device" value={s.labelPrinter||''} onChange={e=>onChange({labelPrinter:e.target.value})}><option value="">{printers.some(p=>p.managed)?'门店默认':'系统默认'}</option>
+                  {s.labelPrinter && !printers.some(p=>p.name===s.labelPrinter) && <option hidden disabled value={s.labelPrinter}>请重新选择</option>}{native.map(p=><option key={p.name} value={p.name}>{p.displayName||p.name}</option>)}</select></label>}
         <button className="tool-chip" onClick={()=>onOpenPreferences(route.device)} disabled={!route.device}>打印机首选项</button>
-        <label>纸张<select value={s.labelPaper==='auto'?'A4':s.labelPaper} onChange={e=>onChange({labelPaper:e.target.value})}>{['A4','A5','A3','custom'].map(p=><option key={p} value={p}>{p==='custom'?'自定义':p}</option>)}</select></label>
+        <label>纸张<select value={s.labelPaper==='auto'?'A4':s.labelPaper} onChange={e=>onChange({labelPaper:e.target.value})}>{['A4','A5','B5','A3','custom'].map(p=><option key={p} value={p}>{p==='custom'?'自定义':p}</option>)}</select></label>
         {s.labelPaper==='custom'&&<>{field('labelWidth','宽度 mm',210,'number')}{field('labelHeight','高度 mm',297,'number')}</>}
         <label>方向<select value={s.labelOrientation} onChange={e=>onChange({labelOrientation:e.target.value})}><option value="portrait">纵向</option><option value="landscape">横向</option></select></label>
         {toggle('labelColor','彩色输出（关闭为黑白）')}

@@ -1,3 +1,5 @@
+import { storePrinters, saveDevices, resolveDevices } from './lib/devices.js';
+import { PrinterManager } from './components/PrinterManager.jsx';
 import { flushSync } from 'react-dom';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -51,7 +53,13 @@ export function MainApp() {
   const accent = activeAccent(state?.settings);
   const appearanceStyle = useMemo(() => themeStyle(accent), [accent]);
   const [boot, setBoot] = useState({ loading: true, error: '', version: '0.9.7', simulate: false });
-  const [printers, setPrinters] = useState([]);
+  const [rawPrinters, setPrinters] = useState([]);
+  const pendingDeviceSave=useRef(null);
+  const listConfig=useMemo(()=>resolveDevices(rawPrinters,state),[rawPrinters,state?.settings.printerList,state?.schemes,state?.settings.labelPrinter]);
+  const printers=useMemo(()=>storePrinters(rawPrinters,listConfig),[rawPrinters,listConfig]);
+  const initialSetup=useRef(false);
+  const printersRef=useRef(printers);
+  printersRef.current=printers;
   const [receive, setReceive] = useState({ running: false, url: '', port: 18666, token: '' });
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState('all');
@@ -104,8 +112,8 @@ export function MainApp() {
   }
 
   useEffect(() => {
-    if (quickDetached && state) window.cloudPrint.syncQuick?.({ quick: state.quick, customers: state.customers, accent });
-  }, [quickDetached, state?.quick, state?.customers, accent]);
+    if (quickDetached && state) window.cloudPrint.syncQuick?.({ quick: state.quick, customers: state.customers, devices:printers, schemes:state.schemes, activeId:state.activeSchemeId, accent });
+  }, [quickDetached, state?.quick, state?.customers, printers, state?.schemes,state?.activeSchemeId,accent]);
 
   const notify = useCallback((message, type = 'info') => {
     const id = uid('toast_');
@@ -127,6 +135,7 @@ export function MainApp() {
       try {
         const data = await window.cloudPrint.init();
         if (!alive) return;
+        initialSetup.current=!data.state.settings.security?.onboardingDone && !data.state.settings.printerList;
         setState(data.state);
         setBoot({ loading: false, error: '', version: data.version, simulate: !!data.simulate, paths: data.paths });
         setPrinters(withVirtualPrinter(data.printers || []));
@@ -170,7 +179,7 @@ export function MainApp() {
   }, []);
 
   useEffect(() => {
-    if (!state || !printers.some((p) => !p.virtual)) return;
+    if (initialSetup.current || listConfig.inferred || !state || !printers.some((p) => !p.virtual)) return;
     if ((state.settings.printerAssignVersion || 0) >= 1) return;
     setState((prev) => {
       if (!prev || (prev.settings.printerAssignVersion || 0) >= 1) return prev;
@@ -192,7 +201,7 @@ export function MainApp() {
   // 导致「黑白项目 + 黑白打印机」被校验拦下。这里按打印机真实能力纠正一次。
   useEffect(() => {
     if (!state) return;
-    if ((state.settings.colorFixVersion || 0) >= 1) return;
+    if (initialSetup.current || listConfig.inferred || (state.settings.colorFixVersion || 0) >= 1) return;
     // 等真实打印机能力就绪，避免只看到虚拟打印机就把版本标记掉。
     if (!printers.some((p) => !p.virtual && p.capabilities)) return;
 
@@ -232,6 +241,17 @@ export function MainApp() {
     if (!state || !bootedRef.current) return undefined;
     // 清理请求只存在内存中，重启或恢复历史记录不会重新执行。提交回执进入
     // 当前快照后立即写入，普通界面修改仍然合并保存。
+    // 门店清单必须等主进程写盘确认。跳过两层防抖，避免保存后立即关闭导致配置丢失。
+    const saving=pendingDeviceSave.current && pendingDeviceSave.current===state.settings.printerList;
+    if(saving){
+      pendingDeviceSave.current=null;
+      window.cloudPrint.saveState(state,null,true).then(result=>{
+        if(!result?.ok)throw new Error(result?.error||'保存失败');
+        setDialog(current=>current==='printers'?null:current);
+        notify('门店打印机已保存','success');
+      }).catch(()=>notify('打印机设置未能写入磁盘，请重新保存','error'));
+      if(!cleanupJob.current)return;
+    }
     const job = cleanupJob.current;
     if (job && state.tasks.some((task) => task.id === job && task.state === 'done')) {
       cleanupJob.current = null;
@@ -276,7 +296,7 @@ export function MainApp() {
     offs.push(window.cloudPrint.onQuickCustomer?.((change) => applyCustomerChange({ quick: true }, change)));
     offs.push(window.cloudPrint.onQuickReady?.(() => {
       const current = stateRef.current;
-      if (current) window.cloudPrint.syncQuick?.({ quick: current.quick, customers: current.customers, accent: activeAccent(current.settings) });
+      if (current) window.cloudPrint.syncQuick?.({ quick: current.quick, customers: current.customers, devices:printersRef.current,schemes:current.schemes,activeId:current.activeSchemeId, accent: activeAccent(current.settings) });
     }));
     offs.push(window.cloudPrint.onQuickPrinted((payload) => {
       setState((prev) => prev ? ({
@@ -325,7 +345,7 @@ export function MainApp() {
         if (customerPrompt || confirmState) return;
         if (ctx) setCtx(null);
         else if (detailId) setDetailId(null);
-        else if (dialog) setDialog(null);
+        else if (dialog) {if(dialog==='printers')initialSetup.current=false;setDialog(null)}
         return;
       }
       // 操作浮层时不能让 P 快捷键绕过详情中的勾选、份数和规格复核。
@@ -376,10 +396,12 @@ export function MainApp() {
   const duplicateByStack = useMemo(() => duplicateHints(state?.stacks || []), [state?.stacks]);
 
   const detailStack = useMemo(() => state?.stacks?.find((s) => s.id === detailId) || null, [state?.stacks, detailId]);
-  const defaultPrinter = printers.find((p) => p.isDefault) || printers[0];
+  const defaultPrinter = printers.find((p) => p.isDefault) || (!listConfig ? printers[0] : null);
 
   const openPrinterPreferences = useCallback(async (name, target = null) => {
     if (name === VIRTUAL_PDF_NAME) return notify('PDF 检查机是应用内虚拟输出，不需要驱动首选项。', 'info');
+    if(name && listConfig&&!printers.some(p=>p.name===name))return notify('此设备未启用或已断开','warn');
+    if(!name && listConfig){name=defaultPrinter?.isDefault?defaultPrinter.name:'';if(!name)return notify('门店默认打印机不可用','warn')}
     const context = target ? {
       paper: target.paper,
       duplex: target.duplex,
@@ -391,6 +413,8 @@ export function MainApp() {
     if (res?.canceled) return;
     if (!res?.ok) return notify(res?.error || '无法打开打印机首选项，请确认已安装打印机驱动。', 'error');
     if (target?.id && res.devmode) {
+      const check=validateItem({...target,printer:name,paper:res.paper||target.paper,duplex:res.duplex||target.duplex,color:res.color||target.color},printers);
+      if(!check.ok)return notify(check.error,'error');
       patchSchemeItem(target.id, {
         devmode: res.devmode,
         ...(res.paper ? { paper: res.paper } : {}),
@@ -399,7 +423,7 @@ export function MainApp() {
       });
       notify('已记住这台打印机的首选项，打印时会按这里的设置出纸', 'success');
     }
-  }, [notify]);
+  }, [notify,listConfig,defaultPrinter,printers]);
 
   const refreshReceive = useCallback(async (port, config = stateRef.current?.settings?.receiveTls) => {
     const info = await window.cloudPrint.startReceive(port || stateRef.current?.settings?.receivePort || 18666, config);
@@ -647,7 +671,8 @@ export function MainApp() {
 
   function closeGate() {
     if (gate?.mode === 'setup') {
-      updateSettings({ security: { ...(stateRef.current?.settings?.security || security), onboardingDone: true } });
+      setState(prev=>({...prev,settings:{...prev.settings,security:{...prev.settings.security,onboardingDone:true}}}));
+      if(initialSetup.current)setDialog('printers');
     }
     setGate(null);
   }
@@ -663,7 +688,7 @@ export function MainApp() {
   function updateSettings(patch) {
     const prevSettings = stateRef.current?.settings || state.settings;
     const next = { ...prevSettings, ...patch };
-    setState((prev) => prev ? ({ ...prev, settings: next }) : prev);
+    setState(prev => prev ? {...prev,settings:{...prev.settings,...patch}} : prev);
     if (patch.autoStart !== undefined && !!patch.autoStart !== !!prevSettings.autoStart) {
       window.cloudPrint.setAutoStart(!!patch.autoStart);
     }
@@ -942,6 +967,7 @@ export function MainApp() {
     }
     const check = validateItem(item, printers);
     if (!check.ok) return notify(check.error, 'error');
+    if (!item.printer && listConfig) item={...item,printer:check.printer.name};
     if (check.unknown) notify('未能读取打印机驱动能力，将按当前配置发送；如打印异常请检查驱动。', 'warn');
     if (printing || submitting.current) return notify('已有任务正在提交，请稍后重试', 'warn');
     submitting.current = true;
@@ -1078,6 +1104,7 @@ export function MainApp() {
     const check = validateItem(printItem, printers);
     if (!check.ok) return notify(check.error, 'error');
     submitting.current = true;
+    if(!printItem.printer && listConfig)printItem.printer=check.printer.name;
     const jobId = uid('t_');
     const { amount } = printCost([payload.sheets.length], printItem, 1);
     const task = {
@@ -1488,7 +1515,7 @@ export function MainApp() {
         onToggleAlwaysOnTop={(v) => updateSettings({ alwaysOnTop: v })} />
       <Sidebar activeCount={activeCount} scope={scope} setScope={switchScope}
         watchDir={state.settings.watchDir} watchActive={!!state.settings.watchDir && !state.settings.watchPaused}
-        onPickDirectory={pickDirectory} onOpenLabel={() => setDialog('label')}
+        onPickDirectory={pickDirectory} onPrinters={()=>{loadPrinters();setDialog('printers')}} onOpenLabel={() => setDialog('label')}
         onOpenStats={() => setDialog('stats')} onOpenQueue={() => setQueueOpen(true)} onOpenRecover={openRecover}
         onSettings={() => setDialog('settings')} onAbout={() => setDialog('about')}
         onFeedback={() => window.cloudPrint.openExternal(GITHUB_ISSUES_URL)} />
@@ -1669,6 +1696,13 @@ export function MainApp() {
         onPrintTest={() => printLabel(null, { test: true })} onOpenPreferences={openPrinterPreferences}
       />
 
+      {dialog==='printers' && <PrinterManager raw={rawPrinters} config={initialSetup.current?undefined:listConfig} first={initialSetup.current}
+        refresh={loadPrinters} onClose={()=>{initialSetup.current=false;setDialog(null)}}
+        onSave={(config,match)=>{
+          initialSetup.current=false;
+          pendingDeviceSave.current=config;
+          setState(prev=>saveDevices(prev,rawPrinters,config,match));
+        }}/>}
       <AppSettings
         open={dialog === 'settings'} settings={state.settings} receive={receive}
         initialAnchor={settingsAnchor || 'price'}

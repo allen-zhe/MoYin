@@ -18,7 +18,7 @@ contextBridge.exposeInMainWorld('cloudPrint', {
     node: process.versions.node,
   },
   init: () => ipcRenderer.invoke('app:init'),
-  saveState: (state, cleanupJobId) => ipcRenderer.invoke('state:save', state, cleanupJobId),
+  saveState: (state, cleanupJobId, immediate=false) => ipcRenderer.invoke('state:save', state, cleanupJobId, immediate),
   listPrinters: () => ipcRenderer.invoke('printers:list'),
   openPrinterPreferences: (name, context) => ipcRenderer.invoke('printer:preferences', name, context || {}),
   pickFolder: (opts) => ipcRenderer.invoke('dialog:folder', opts || {}),

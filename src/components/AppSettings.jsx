@@ -79,7 +79,7 @@ export function AppSettings({ open, settings, receive, initialAnchor, priceUnloc
   useEffect(() => {
     if (open) setAnchor(initialAnchor || 'price');
   }, [open, initialAnchor]);
-  const update = (patch) => onChange?.({ ...settings, ...patch });
+  const update = (patch) => onChange?.(patch);
   const securityLocked = !!(security?.enabled && security?.credential && !priceUnlocked);
   const sections = [
     { id: 'price', icon: Tags, label: '打印价格与项目' },

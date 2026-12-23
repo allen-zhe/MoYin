@@ -2,14 +2,14 @@ import { useEffect, useRef, useState } from 'react';
 import { Plus, Trash2, Copy, GripVertical, ShieldCheck } from 'lucide-react';
 import { Modal, Button, Input, Select } from './ui.jsx';
 import { money } from '../lib/format.js';
-import { printerFor, capabilitySummary, supportsPaper } from '../lib/printerCaps.js';
+import { printerFor, capabilitySummary, validateItem, supportsDuplex } from '../lib/printerCaps.js';
 import { tierSummary, priceModeOf, normalizeTiers } from '../lib/pricing.js';
 import { TierPriceDialog } from './TierPriceDialog.jsx';
 
 const COLOR_OPTIONS = [{ value: 'mono', label: '黑白' }, { value: 'color', label: '彩色' }];
 const PAPER_OPTIONS = [
   { value: 'A4', label: 'A4' }, { value: 'A3', label: 'A3' }, { value: 'A5', label: 'A5' },
-  { value: 'Letter', label: 'Letter' }, { value: '5寸', label: '5寸 (3.5×5)' },
+  { value: 'B5', label: 'B5 (JIS)' }, { value: 'Letter', label: 'Letter' }, { value: '5寸', label: '5寸 (3.5×5)' },
   { value: '6寸', label: '6寸 (4×6)' }, { value: '7寸', label: '7寸 (5×7)' },
   { value: '8寸', label: '8寸 (6×8)' },
 ];
@@ -82,12 +82,7 @@ export function PrintSettings({ open, state, items, printers, priceUnlocked = tr
   }, [open, onUpdateSettings]);
   const scheme = state.schemes.find((s) => s.id === state.activeSchemeId) || state.schemes[0];
 
-  const capabilityBad = (item) => {
-    const p = printerFor(printers, item.printer);
-    const caps = p?.capabilities;
-    if (!caps) return false;
-    return (item.color === 'color' && !caps.supportsColor) || !supportsPaper(p, item.paper);
-  };
+  const capabilityBad = item=>!validateItem(item,printers).ok;
 
   const startColumnResize = (index, event) => {
     event.preventDefault();
@@ -192,7 +187,7 @@ export function PrintSettings({ open, state, items, printers, priceUnlocked = tr
             <option value="">颜色</option><option value="mono">黑白</option><option value="color">彩色</option>
           </select>
           <select className="control select bulk-select" value="" onChange={(e) => { if (e.target.value) applyBulk({ paper: e.target.value }); e.target.value = ''; }}>
-            <option value="">纸张</option><option value="A4">A4</option><option value="A3">A3</option><option value="A5">A5</option>
+            <option value="">纸张</option><option value="A4">A4</option><option value="A3">A3</option><option value="A5">A5</option><option value="B5">B5</option>
           </select>
           <select className="control select bulk-select" value="" onChange={(e) => { if (e.target.value) applyBulk({ duplex: e.target.value }); e.target.value = ''; }}>
             <option value="">翻转</option><option value="simplex">单面</option><option value="shortEdge">双面短翻</option><option value="longEdge">双面长翻</option>
@@ -286,7 +281,7 @@ export function PrintSettings({ open, state, items, printers, priceUnlocked = tr
                 </td>
                 <td>
                   <select className="cell-select" value={item.duplex} onChange={(e) => onUpdateItem?.(item.id, { duplex: e.target.value })}>
-                    {DUPLEX_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+                    {DUPLEX_OPTIONS.map((o) => <option disabled={o.value!=='simplex'&&!supportsDuplex(printerFor(printers,item.printer),item.paper)} key={o.value} value={o.value}>{o.label}</option>)}
                   </select>
                 </td>
                 <td>
@@ -300,12 +295,13 @@ export function PrintSettings({ open, state, items, printers, priceUnlocked = tr
                   </select>
                 </td>
                 <td>
-                  <select className="cell-select printer-cell" value={item.printer || ''} onChange={(e) => onUpdateItem?.(item.id, { printer: e.target.value })} title={capabilitySummary(printerFor(printers, item.printer))}>
-                    <option value="">系统默认打印机</option>
+                  <select className="cell-select printer-cell" value={item.printer || ''} onChange={(e) => onUpdateItem?.(item.id, { printer: e.target.value })} title={capabilitySummary(printerFor(printers, item.printer),item.paper)}>
+                    <option value="">{printers.some(p=>p.managed)?'门店默认':'系统默认'}</option>
+                  {item.printer && !printers.some(p=>p.name===item.printer) && <option hidden disabled value={item.printer}>请重新选择</option>}
                     {printers.map((p) => <option key={p.name} value={p.name}>{p.displayName}</option>)}
                   </select>
                   <span className={`printer-cap ${capabilityBad(item) ? 'bad' : ''}`}>
-                    {capabilitySummary(printerFor(printers, item.printer))}
+                    {capabilitySummary(printerFor(printers, item.printer),item.paper)}
                   </span>
                 </td>
                 <td className="ops-cell">

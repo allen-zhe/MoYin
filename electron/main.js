@@ -441,8 +441,9 @@ function registerIpc() {
     };
   });
 
-  ipcMain.handle('state:save', async (_e, state, cleanupJobId) => {
+  ipcMain.handle('state:save', async (_e, state, cleanupJobId, immediate=false) => {
     const saved = saveState(state);
+    if(immediate)flushStore({strict:true});
     if (cleanupJobId) {
       // 先落盘再移动原件，写入失败必须中止清理，不能依赖两端的防抖时间差。
       flushStore({ strict: true });

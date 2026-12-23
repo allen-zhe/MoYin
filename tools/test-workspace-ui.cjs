@@ -47,6 +47,8 @@ async function run() {
   const state = createDefaultState();
   state.settings.security.onboardingDone = true;
   Object.assign(state.settings,{updateCheck:false,receiveEnabled:true});
+  const devices=process.argv.includes('--devices');
+  if(devices)state.settings.security.onboardingDone=false;
   const printer = { name:'Studio A4',displayName:'文印室 A4',isDefault:true };
   for (const item of state.schemes[0].items) item.printer=printer.name;
   const names=['品牌视觉提案','采购合同','自然观察手册','季度销售明细','春季展览海报','项目实施计划'];
@@ -77,7 +79,7 @@ async function run() {
   const index=path.resolve('dist/index.html');
   const preview=path.join(root,'test.html');
   const mock=`<base href="${pathToFileURL(index).href}"><script>
-    const fixture = ${JSON.stringify({state,printers:process.argv.includes('--tickets')?[printer,{name:'Studio Color',displayName:'Studio Color'}]:[printer],version:require('../package.json').version,simulate:!process.argv.includes('--tickets')})};
+    const fixture = ${JSON.stringify({state,printers:devices?[{...printer,capabilities:{supportsColor:true,canDuplex:true,papers:[{name:'A4'},{name:'A3'}]}},{name:'Back office',displayName:'后场打印机'},{name:'Microsoft Print to PDF'}]:process.argv.includes('--tickets')?[printer,{name:'Studio Color',displayName:'Studio Color'}]:[printer],version:require('../package.json').version,simulate:!process.argv.includes('--tickets')})};
     const files=${JSON.stringify(pdf)};
     let nextId = 0;
     const reused = i => ({...fixture.state.stacks[i].files[0], id:'again'+(++nextId), printed:0});
@@ -87,13 +89,19 @@ async function run() {
       window.watchFiles([i]);
     };
     if(location.search==='?archive') Object.assign(fixture.state.settings,{labelOrder:'last',autoArchive:true});
+    if(location.search==='?restored')fixture.state=JSON.parse(sessionStorage.getItem('device-test'));
+    if(location.search==='?legacy'){
+      fixture.state.settings.security.onboardingDone=true;
+      delete fixture.state.settings.printerList;
+      fixture.printers.push(...['Studio (FAX)','OneNote (Desktop)','Office Network','Xerox'].map(name=>({name,displayName:name})));
+    }
     window.sent=[];
     window.cloudPrint = new Proxy({
       printImages:async j=>{window.sent.push([j.deviceName,j.copies,j.color]);return {ok:true,printer:j.deviceName}},
       printHtml:async j=>{window.sent.push([j.deviceName,j.copies,j.color,j.html.includes('采购合同')]);return {ok:true,printer:j.deviceName}},
       onWatcherFiles:fn=>{window.watchFiles=ids=>fn(ids.map(reused));return ()=>{}},
       pickFiles:async()=>[window.pickPath || '4'],statFiles:async paths=>paths.map(p=>reused(Number(p))),
-      init:async()=>fixture,window:{isMaximized:async()=>false},saveState:async(value)=>{window.saved=value;return {}},
+      init:async()=>fixture,window:{isMaximized:async()=>false},saveState:async(value,job,immediate)=>{window.saved=value;if(immediate)window.persisted=value;return {ok:true}},
       listPrinters:async()=>fixture.printers,receiveInfo:async()=>({running:true}),
       readFile:async(id)=>({ok:true,data:Uint8Array.from(atob(files[Number(id)%6]),c=>c.charCodeAt(0))})
     },{get:(target,key)=>target[key]||(()=>{})});
@@ -117,6 +125,66 @@ async function run() {
   await win.loadFile(preview);
   for(let i=0;i<60&&!await js("document.querySelectorAll('.stack-preview img').length===6");i++)await delay(100);
   await wc.insertCSS('* { transition-duration:0s !important; }');
+  if(devices){
+    await click('.modal-close');
+    await snap('initial');
+    assert.equal(await js("document.querySelectorAll('.pm-device').length"),3);
+    await js("const field=document.querySelector('.pm-alias');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(field,'前台黑白机');field.dispatchEvent(new Event('input',{bubbles:true}))");
+    await click('.pm-papers button:nth-child(2)');
+    await click('.pm-papers button:nth-child(3)');
+    await click('.pm-papers button:nth-child(4)');
+    await click('.pm-duplex button:nth-child(2)');
+    await click('.pm-duplex button:nth-child(2)');
+    await click('.pm-options button');
+    await click('.pm-row:nth-of-type(2) input');
+    await click('.pm-row:nth-of-type(1) .pm-device');
+    await snap('custom');
+    await click('.pm-save');
+    await delay(650);
+    const list=await js('window.persisted.settings.printerList');
+    await js("sessionStorage.setItem('device-test', JSON.stringify(window.persisted))");
+    await win.loadFile(preview,{search:'?restored'});
+    await delay(950);
+    assert.equal(list.devices[0].alias,'前台黑白机');
+    assert.deepEqual(list.devices[0].papers,['A4','A5','B5']);
+    assert.deepEqual(list.devices[0].duplexPapers,['A4']);
+    assert.equal(list.devices[1].enabled,false);
+    assert.equal(list.devices[0].color,false);
+    assert.equal(list.devices[2].enabled,false);
+    assert.ok(await js("document.querySelector('.quick-panel').textContent.includes('前台黑白机')"));
+    await js("[...document.querySelectorAll('.sidebar button')].find(b=>b.textContent==='打印机管理').click()");
+    await delay(220);
+    assert.equal(await js("document.querySelector('.pm-alias').value"),'前台黑白机');
+    assert.deepEqual(errors,[]);
+    await click('.pm-save');
+    const checkOptions=async sel=>{
+      const names=await js("Array.from(document.querySelector("+JSON.stringify(sel)+").options).filter(o=>o.value&&!o.hidden).map(o=>o.textContent)");
+      assert.deepEqual(names,['前台黑白机']);
+    };
+    await js("document.querySelector('.quick-slot').dispatchEvent(new MouseEvent('contextmenu',{bubbles:true}))");
+    await delay(350);
+    await checkOptions('.printer-cell');
+    await click('.modal-close');
+    await js("[...document.querySelectorAll('.sidebar button')].find(b=>b.textContent==='订单页与标签').click()");
+    await delay(250);
+    await checkOptions('.label-device');
+    await click('.modal-close');
+    await js("document.querySelector('.stack-card').dispatchEvent(new MouseEvent('dblclick',{bubbles:true}))");
+    await delay(320);
+    await checkOptions('.detail-printer-select');
+    await win.loadFile(preview,{search:'?legacy'});
+    await delay(1000);
+    await js("document.querySelector('.stack-card').dispatchEvent(new MouseEvent('dblclick',{bubbles:true}))");
+    await delay(350);
+    const options=await js("Array.from(document.querySelectorAll('.detail-printer-select')).map(el=>Array.from(el.options).filter(o=>o.value&&!o.hidden).map(o=>o.textContent))");
+    assert.equal(options.length,12);
+    for(const names of options)assert.deepEqual(names,['文印室 A4']);
+    assert.deepEqual(errors,[]);
+    console.log('Restored and legacy printer selectors passed');
+    console.log('First launch, printer profile, paper selection and alias passed');
+    win.destroy();
+    return;
+  }
   await snap('workbench');
   if(process.argv.includes('--tickets')){
     await js("[...document.querySelectorAll('button')].find(b=>b.textContent==='订单页与标签').click()");

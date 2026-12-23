@@ -146,7 +146,7 @@ export function ImpositionDialog({ open, files, item, initialMode, dpi = 300, on
                   <Select value={paper} onChange={(e) => setPaper(e.target.value)}>
                     <option value="A4">A4</option>
                     <option value="A3">A3</option>
-                    <option value="A5">A5</option>
+                    <option value="A5">A5</option><option value="B5">B5 (JIS)</option>
                   </Select>
                 </label>
                 <label className="field">

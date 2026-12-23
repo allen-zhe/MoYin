@@ -9,6 +9,7 @@ function escapeHtml(s) {
 const PAPER_MM = {
   A4: { w: 210, h: 297 },
   A3: { w: 297, h: 420 },
+  B5: { w: 182, h: 257 },
   A5: { w: 148, h: 210 },
   Letter: { w: 215.9, h: 279.4 },
   '5寸': { w: 89, h: 127 },
