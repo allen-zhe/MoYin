@@ -12,7 +12,7 @@ const pdfAssets = new URL(location.protocol === 'file:' ? './pdfjs/' : '/node_mo
 const docCache = new Map();
 const thumbCache = new Map();
 
-async function readBytes(path) {
+export async function readBytes(path) {
   const res = await window.cloudPrint.readFile(path);
   if (!res || !res.ok) throw new Error(res?.error || '文件读取失败');
   const bytes = res.data instanceof Uint8Array ? res.data : new Uint8Array(res.data);
@@ -124,6 +124,16 @@ export async function preparePdfPages(file, range, skipBlank, onPage) {
     onPage?.(pages.length, numbers.length);
   }
   return pages;
+}
+
+export async function previewLayout(bytes, stale){
+  const doc=await pdfjsLib.getDocument({data:bytes.slice(),isEvalSupported:false,useSystemFonts:true,
+    cMapUrl:new URL('cmaps/',pdfAssets).href,cMapPacked:true,standardFontDataUrl:new URL('standard_fonts/',pdfAssets).href,useWorkerFetch:false}).promise;
+  try{
+    const sheets=[];
+    for(let i=1;i<=doc.numPages&&!stale();i++)sheets.push(await renderPdfPage(doc,i,85));
+    return sheets;
+  }finally{await doc.destroy()}
 }
 
 async function renderPdfPage(doc, pageNo, dpi) {

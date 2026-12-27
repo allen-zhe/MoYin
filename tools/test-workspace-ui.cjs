@@ -76,6 +76,19 @@ async function run() {
     first.files=[first.files[0],state.stacks[1].files[0]].map((f,i)=>({...f,id:'sel'+i,
       requestedPaper:'A4',requestedColor:i?'color':'mono',requestedDuplex:'simplex',requestedCopies:i+1}));
   }
+  if(process.argv.includes('--layout'))state.stacks[0].files.push({...state.stacks[2].files[0],id:'extra'});
+  if(process.argv.includes('--manual')){
+    const doc=await PDFDocument.create();
+    for(let i=1;i<=5;i++)doc.addPage().drawText(String(i));
+    pdf[0]=Buffer.from(await doc.save()).toString('base64');
+    state.stacks[0].files[0].pages=5;
+    printer.name='Studio A3';
+    printer.displayName='后场彩色机';
+    printer.capabilities={supportsColor:true,canDuplex:true,papers:[{name:'A4'},{name:'A3'}]};
+    state.settings.printerList={defaultName:printer.name,devices:[{name:printer.name,alias:printer.displayName,enabled:true,papers:['A3','A4'],duplexPapers:['A4'],color:true}]};
+    for(const i of state.schemes[0].items)i.printer=printer.name;
+    Object.assign(state.schemes[0].items[11],{price:1.75,unit:'张',printer:''});
+  }
   const index=path.resolve('dist/index.html');
   const preview=path.join(root,'test.html');
   const mock=`<base href="${pathToFileURL(index).href}"><script>
@@ -97,7 +110,11 @@ async function run() {
     }
     window.sent=[];
     window.cloudPrint = new Proxy({
-      printImages:async j=>{window.sent.push([j.deviceName,j.copies,j.color]);return {ok:true,printer:j.deviceName}},
+      createLayout:async job=>{
+        window.created=job;
+        return {id:'generated',path:'3',name:'output.pdf',ext:'pdf',pages:job.pages,size:job.bytes.length};
+      },
+      printImages:async j=>{if(j.manualSide){window.lastRoute=[j.pageSize,j.color,j.deviceName];window.sent.push([j.manualSide,j.copies,j.duplex,j.pdfPages?.length]);return {ok:true,printer:j.deviceName}}window.sent.push([j.deviceName,j.copies,j.color]);return {ok:true,printer:j.deviceName}},
       printHtml:async j=>{window.sent.push([j.deviceName,j.copies,j.color,j.html.includes('采购合同')]);return {ok:true,printer:j.deviceName}},
       onWatcherFiles:fn=>{window.watchFiles=ids=>fn(ids.map(reused));return ()=>{}},
       pickFiles:async()=>[window.pickPath || '4'],statFiles:async paths=>paths.map(p=>reused(Number(p))),
@@ -178,12 +195,85 @@ async function run() {
     await delay(350);
     const options=await js("Array.from(document.querySelectorAll('.detail-printer-select')).map(el=>Array.from(el.options).filter(o=>o.value&&!o.hidden).map(o=>o.textContent))");
     assert.equal(options.length,12);
-    for(const names of options)assert.deepEqual(names,['文印室 A4']);
+    for(const [index,names] of options.entries()){
+      const duplex=state.schemes[0].items[index].duplex;
+      assert.deepEqual(names,duplex==='simplex'?['文印室 A4']:state.schemes[0].items[index].paper==='A4'?['文印室 A4','文印室 A4（手动双面）']:['文印室 A4（手动双面）']);
+    }
     assert.deepEqual(errors,[]);
     console.log('Restored and legacy printer selectors passed');
     console.log('First launch, printer profile, paper selection and alias passed');
     win.destroy();
     return;
+  }
+  if(process.argv.includes('--manual')){
+    await js("document.querySelector('.stack-card').dispatchEvent(new MouseEvent('dblclick',{bubbles:true}))");
+    await delay(300);
+    await click('.detail-modal [aria-label="增加份数"]');
+    assert.ok(await js("document.querySelectorAll('.detail-printer-select')[3].textContent.includes('（手动双面）')"));
+    await click('.manual-open');
+    await snap('manual');
+    await click('.manual-start');
+    for(let i=0;i<60&&!await js("!!document.querySelector('.manual-turn')");i++)await delay(100);
+    await delay(450);
+    assert.ok(await js("!!document.elementFromPoint(innerWidth/2,innerHeight/2)?.closest('.manual-turn')"));
+    await snap('turn');
+    assert.deepEqual(await js('window.sent'),[['front',2,'simplex',5]]);
+    await click('.manual-turn button:last-child');
+    await delay(700);
+    assert.equal(await js('window.saved.stacks[0].files[0].printed'),0);
+    await js("const sel=document.querySelectorAll('.detail-printer-select')[11];sel.value='Studio A3';sel.dispatchEvent(new Event('change',{bubbles:true}))");
+    await delay(450);
+    assert.ok(await js("document.querySelectorAll('.detail-printer-select')[11].selectedOptions[0].textContent.includes('手动双面')"));
+    await delay(3200);
+    await snap('a3-route');
+    await click('.manual-open');
+    await snap('a3-price');
+    assert.ok(await js("document.querySelector('.manual-fields').textContent.includes('10.50')"));
+    await click('.manual-dialog .modal-close');
+    await click('.detail-print-controls .primary-print-btn');
+    await delay(400);
+    await click('.manual-turn button:nth-of-type(2)');
+    await delay(1400);
+    assert.deepEqual(await js('window.sent.slice(1)'),[['front',2,'simplex',5],['reverse',2,'simplex',5]]);
+    assert.equal(await js('window.saved.stacks[0].files[0].printed'),2);
+    assert.equal(await js('window.saved.stacks[0].frozenAmount'),10.5);
+    assert.deepEqual(await js('window.lastRoute'),['A3',true,'Studio A3']);
+    assert.equal(await js('window.saved.schemes[0].items[11].manualDuplex'),true);
+    assert.deepEqual(errors,[]);
+    console.log('Manual duplex pause, stop, reverse and billing passed');
+    win.destroy();return;
+  }
+  if(process.argv.includes('--layout')){
+    await js("document.querySelector('.stack-card').dispatchEvent(new MouseEvent('dblclick',{bubbles:true}))");
+    await delay(400);
+    await js("[...document.querySelectorAll('.tool-chip')].find(b=>b.textContent.includes('文件拼版')).click()");
+    const ready=async()=>{
+      for(let i=0;i<60;i++){
+        if(await js("!!document.querySelector('.imposition-page-stage img')"))return;
+        await delay(100);
+      }
+      throw Error(await js("document.querySelector('.imposition-page-stage')?.textContent")+errors);
+    };
+    await ready();
+    await snap('split');
+    await click('.imposition-mode:nth-child(5)');
+    await ready();
+    await snap('booklet-warning');
+    assert.equal(await js("document.querySelector('.create-layout').disabled"),true);
+    await click('.imposition-options .manual-note input');
+    assert.equal(await js("document.querySelector('.create-layout').disabled"),false);
+    await click('.imposition-mode:first-child');
+    await ready();
+    assert.ok(await js("document.querySelector('.imposition-pager').textContent.includes('/ 4')"));
+    await click('.imposition-mode:nth-child(2)');
+    await ready();
+    await snap('invoice');
+    await click('.create-layout');
+    await delay(700);
+    assert.deepEqual(await js('[window.created.pages,window.saved.stacks.length,window.saved.stacks[0].files[0].id,window.saved.stacks[1].files.length,window.sent.length]'),[1,10,'generated',2,0]);
+    assert.deepEqual(errors,[]);
+    console.log('Split, pair, independent stack and original preservation passed');
+    win.destroy();return;
   }
   await snap('workbench');
   if(process.argv.includes('--tickets')){

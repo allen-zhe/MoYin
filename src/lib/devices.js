@@ -62,7 +62,7 @@ export function saveDevices(state,raw,config,match) {
     if(!i.printer && changedDefault && i.devmode)i={...i,devmode:''};
     if(!match || i.printer && (raw.some(p=>p.virtual&&p.name===i.printer)||validateItem(i,list).ok))return i;
     const printer=choosePrinter(i,list);
-    return printer && printer!==i.printer?{...i,printer,devmode:''}:i;
+    return printer && printer!==i.printer?{...i,printer,manualDuplex:false,devmode:''}:i;
   })}));
   return {...state,schemes,settings:{...state.settings,printerList:config,printerAssignVersion:1,colorFixVersion:1}};
 }

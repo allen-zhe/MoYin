@@ -45,3 +45,14 @@ assert.deepEqual(
 );
 
 console.log('All print order checks passed.');
+
+const {manualOrder}=(await import('../electron/printOrder.js')).default;
+for(const n of [1,2,3,4,5,6,11])for(const copies of [1,2,3])for(const collate of [true,false]){
+  const front=manualOrder(n,copies,collate,'front');
+  const back=manualOrder(n,copies,collate,'back');
+  if(front.length!==Math.ceil(n/2)*copies||front.length!==back.length)throw Error('page count');
+  if(front.some((v,i)=>v%2||back[i]!== (v+1<n?v+1:-1)))throw Error('pairing');
+  if(front.filter(v=>v===0).length!==copies)throw Error('copies');
+  if(back.reverse().join()!==manualOrder(n,copies,collate,'reverse').join())throw Error('reverse');
+}
+console.log('Manual duplex pairing checks passed');

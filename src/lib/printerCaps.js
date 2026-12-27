@@ -133,6 +133,29 @@ export function capabilitySummary(printer,paper) {
   return `${color} · ${duplex}${max ? ` · 最大 ${max}` : ''}`;
 }
 
+// 手动双面仅改变送纸方式。保留档位的纸型、颜色、翻边、计价单位与阶梯价。
+export const manualMode = item=>!!(item?.manualDuplex && item.duplex && item.duplex!=='simplex');
+export function outputChoices(item,printers){
+  return printers.flatMap(p=>{
+    const normal={name:p.name,value:p.name,label:p.displayName||p.name,manual:false};
+    if(!item.duplex || item.duplex==='simplex' || isVirtualPrinter(p) ||
+       !validateItem({...item,printer:p.name,duplex:'simplex',manualDuplex:false},printers).ok)return [normal];
+    const manual={...normal,manual:true,label:normal.label+'（手动双面）'};
+    if(!supportsDuplex(p,item.paper))return [manual];
+    if(!p.capabilities&&!manualMode(item))return [normal];
+    // 额外选项的标识只在下拉框使用，向驱动发送真实 Windows 队列名。
+    return [normal,{...manual,value:'manual://'+p.name}];
+  });
+}
+export function outputValue(item,printers){
+  if(!item.printer)return '';
+  const selected=outputChoices(item,printers).find(p=>p.name===item.printer&&p.manual===manualMode(item));
+  return selected?.value??'unavailable://';
+}
+export function outputPatch(item,printers,value){
+  const p=outputChoices(item,printers).find(p=>p.value===value);
+  return {printer:p?.name||value,manualDuplex:!!p?.manual};
+}
 export function validateItem(item, printers) {
   const explicit = item?.printer ? printers?.find((p) => p.name === item.printer) : null;
   if (item?.printer && !explicit) {
@@ -146,6 +169,7 @@ export function validateItem(item, printers) {
     if (item.color === 'color' && caps?.supportsColor === false) issues.push('黑白机无法彩印');
     return { ok:false, printer, error: (printer.displayName || printer.name) + '：' + issues.join('，') + '。请选择其他设备。' };
   }
+  if(manualMode(item)&&isVirtualPrinter(printer))return {ok:false,error:'手动双面请选择实体打印机'};
   if (!caps) return { ok: true, printer, unknown: true };
 
   if (item.color === 'color' && !caps.supportsColor) {
@@ -155,7 +179,7 @@ export function validateItem(item, printers) {
       error: `打印项「${item.name || ''}」是彩色，但打印机「${printer.displayName}」是黑白机。请在打印设置里把该项目改成黑白，或换成彩色打印机。`,
     };
   }
-  if (item.duplex && item.duplex !== 'simplex' && !supportsDuplex(printer,item.paper)) {
+  if (item.duplex && item.duplex !== 'simplex' && !manualMode(item) && !supportsDuplex(printer,item.paper)) {
     return { ok: false, printer, error: `打印机「${printer.displayName}」不支持 ${item.paper} 自动双面，请选择单面或更换打印机。` };
   }
   return { ok: true, printer };

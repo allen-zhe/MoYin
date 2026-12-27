@@ -198,7 +198,7 @@ export function sheetsToHtml(sheets, paper, landscape) {
   </style></head><body>${sheets.map((s) => `<div class="sheet"><img src="${s.dataUrl}" alt=""></div>`).join('')}</body></html>`;
 }
 
-export async function executePrint({ html, images, pdfPages, orientations, widthsPt, item, copies, paper, landscape, simulate, jobId, label, collate }) {
+export async function executePrint({ html, images, pdfPages, orientations, widthsPt, item, copies, paper, landscape, simulate, jobId, label, collate, manualSide }) {
   const collateOn = collate !== false;
   if (item?.printer === VIRTUAL_PDF_NAME) {
     return window.cloudPrint.exportPdf({
@@ -216,7 +216,7 @@ export async function executePrint({ html, images, pdfPages, orientations, width
   if (pdfPages && !window.cloudPrint.printImages) throw new Error('原生打印组件不可用，请选择作为图片打印。');
   if (images?.length && window.cloudPrint.printImages) {
     const result = await window.cloudPrint.printImages({
-      images, pdfPages,
+      images, pdfPages, manualSide,
       widthsPt,
       jobId,
       deviceName: item.printer || '',

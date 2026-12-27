@@ -5,7 +5,7 @@ const os = require('os');
 const path = require('path');
 const { BrowserWindow, app } = require('electron');
 const { execFile } = require('child_process');
-const { buildPrintOrder, buildOrientationOrder } = require('./printOrder');
+const { manualOrder, buildPrintOrder, buildOrientationOrder } = require('./printOrder');
 
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -80,7 +80,8 @@ async function printImages(job, context = {}) {
   const collateOn = job.collate !== false;
   const duplex = job.duplex || job.item?.duplex || 'simplex';
   const sourceImages = job.images || [];
-  const pageOrder = buildPrintOrder(sourceImages.length, copies, collateOn, duplex);
+  const pageOrder = job.manualSide ? manualOrder(sourceImages.length,copies,collateOn,job.manualSide)
+    : buildPrintOrder(sourceImages.length, copies, collateOn, duplex);
   if (job.simulate || process.env.CLOUD_PRINT_SIMULATE === '1') {
     await sleep(900);
     if (context.onProgress) context.onProgress({ stage: 'done', percent: 100 });
@@ -89,7 +90,7 @@ async function printImages(job, context = {}) {
   const helper = printJobHelper();
   if (job.pdfPages && (!helper || !fs.existsSync(path.join(path.dirname(helper), 'pdfium.dll'))))
     return { ok:false, error:'缺少 PDF 原生打印组件，请修复安装或开启「PDF 作为图片打印」。' };
-  if (!helper) return { fallback: true };
+  if (!helper) return job.manualSide ? {ok:false,error:'手动双面需要本地打印组件'} : { fallback: true };
   if (job.pdfPages && (!Array.isArray(job.pdfPages) || job.pdfPages.length !== sourceImages.length))
     return { ok:false, error:'PDF 打印页序不匹配。' };
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moprint-job-'));
@@ -137,8 +138,8 @@ async function printImages(job, context = {}) {
       scale: job.item?.scale || 'fit',
       widthsPt: job.widthsPt || [],
       color: job.color !== undefined ? !!job.color : job.item?.color !== 'mono',
-      duplex,
-      copies,
+      duplex:job.manualSide?'simplex':duplex,
+      copies:job.manualSide?1:copies,
       collate: collateOn,
       pageOrder,
       images: imagePaths,

@@ -453,6 +453,19 @@ function registerIpc() {
     return { ok: true, updatedAt: saved.updatedAt };
   });
 
+  // 成品由主进程分配独立路径，不接收渲染进程提供的写入路径。
+  ipcMain.handle('pdf:layout',async (_e,job)=>{
+    const label=String(job.label||'拼版').replace(/[^A-Za-z0-9一-龥]/g,'').slice(0,32)||'拼版';
+    const filename=label+'-'+Date.now()+'-'+require('crypto').randomBytes(3).toString('hex')+'.pdf';
+    const destination=path.join(dataDir('拼版成品'),filename);
+    if(job.bytes){
+      const bytes=Buffer.from(job.bytes);
+      if(bytes.toString('ascii',0,5)!=='%PDF-')throw new Error('无效的 PDF 成品');
+      await fs.promises.writeFile(destination,bytes,{flag:'wx'});
+    }else await exportImagesPdf(job,destination);
+    return {...await statFile(destination),pages:job.pages};
+  });
+
   ipcMain.handle('pdf:export', async (_e, job) => {
     const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
     const label = job?.label ? String(job.label).replace(/[\\/:*?"<>|]/g, '_').slice(0, 60) : '';
@@ -657,6 +670,7 @@ function registerIpc() {
       onProgress: (p) => { if (!e.sender.isDestroyed()) e.sender.send('print:progress', { jobId: job.jobId, ...p }); },
     };
     const result = await printImages(job, context);
+    if (job.manualSide && result.fallback) return {ok:false,error:'手动双面无法使用备用打印组件'};
     if (result.fallback) {
       return printHtml({ ...job, html: imagesToHtml(job), pageSize: job.pageSize || 'A4' }, context);
     }

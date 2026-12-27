@@ -8,7 +8,7 @@ import { Modal, Toggle, Select, Button } from './ui.jsx';
 import { formatBytes, formatDate, money, stackAmount, parsePageRange, filePages } from '../lib/format.js';
 import { planFiles, rowFor } from '../lib/orderSheet.js';
 import { printCost } from '../lib/printRun.js';
-import { printerFor, capabilitySummary, validateItem } from '../lib/printerCaps.js';
+import { isVirtualPrinter, manualMode, outputChoices, outputValue, outputPatch, printerFor, capabilitySummary, validateItem } from '../lib/printerCaps.js';
 import { shouldMergePrint } from '../lib/print.js';
 import {
   commonRequestedPrint, commonRequestedSpec, fileMatchesItem, findItemForSpec, itemSpecOf,
@@ -35,6 +35,7 @@ export function StackDetail({
     const match = findItemForSpec(items, commonRequestedSpec(stack.files || []));
     return match?.id || stack.itemId || items[0]?.id || '';
   });
+  const [manual,setManual]=useState(null);
   const [specWarning, setSpecWarning] = useState(null);
   const [copies, setCopies] = useState(() => initialPhonePrint?.copies || 1);
   const [collate, setCollate] = useState(() => initialPhonePrint?.collate ?? true);
@@ -66,6 +67,20 @@ export function StackDetail({
     const routeItem=jobs.at(settings.labelOrder==='last'?-1:0).item;
     onPrintLabel({...stack,files,quoteAmount:usePlan?cost:estimate.amount,
       printedPrinter:routeItem.printer || stack.printedPrinter || printerFor(printers,'')?.name});
+  }
+  // 先选实际设备，再从能在它上面输出的双面档位中取价格。绝不回退到单面单价。
+  const ratesFor=p=>items.filter(i=>['shortEdge','longEdge'].includes(i.duplex)&&validateItem({...i,printer:p.name,manualDuplex:true},printers).ok);
+  const manualDevices=printers.filter(p=>!isVirtualPrinter(p)&&ratesFor(p).length);
+  const manualCounts=mergePrint?[totalPages]:pageCounts;
+  const device=manualDevices.find(p=>p.name===manual?.device);
+  const rates=device?ratesFor(device):[];
+  const rate=rates.find(i=>i.id===manual?.rate);
+  const manualItem=rate?{...rate,printer:device.name,manualDuplex:true}:null;
+  function chooseManual(p,previous){
+    const list=ratesFor(p);
+    const match=list.find(i=>i.id===previous?.id)||list.find(i=>i.paper===previous?.paper&&i.color===previous?.color&&i.duplex==='longEdge')||
+      list.find(i=>i.paper===previous?.paper&&i.color===previous?.color);
+    setManual({device:p.name,rate:match?.id||''});
   }
   const estimate = printCost(mergePrint ? [totalPages] : pageCounts, item, copies);
   useEffect(() => { setMergeOverride(null); }, [selected]);
@@ -210,19 +225,19 @@ export function StackDetail({
                 <Printer size={11} />
                 <select
                   className="detail-printer-select"
-                  value={cfg.printer || ''}
+                  value={outputValue(cfg,printers)}
                   onClick={(e) => e.stopPropagation()}
-                  onChange={(e) => { e.stopPropagation(); onUpdateItem?.(cfg.id, { printer: e.target.value }); }}
-                  title={capabilitySummary(printerFor(printers, cfg.printer),cfg.paper)}
+                  onChange={(e) => { e.stopPropagation(); if(validateItem({...cfg,...outputPatch(cfg,printers,e.target.value)},printers).ok)setItemId(cfg.id); onUpdateItem?.(cfg.id, outputPatch(cfg,printers,e.target.value)); }}
+                  title={manualMode(cfg)?cfg.paper+' · 手动双面 · 需翻纸':capabilitySummary(printerFor(printers, cfg.printer),cfg.paper)}
                 >
                   <option value="">{printers.some(p=>p.managed)?'门店默认':'系统默认'}</option>
-                  {cfg.printer && !printers.some(p=>p.name===cfg.printer) && <option hidden disabled value={cfg.printer}>请重新选择</option>}
-                  {printers.map((p) => <option key={p.name} value={p.name}>{p.displayName}</option>)}
+                  {outputValue(cfg,printers)==='unavailable://' && <option hidden disabled value="unavailable://">请重新选择</option>}
+                  {outputChoices(cfg,printers).map(p=><option key={p.value} value={p.value}>{p.label}</option>)}
                 </select>
               </span>
-              <span className="detail-item-cap" style={!validateItem(cfg, printers).ok ? {color:'#ba3325'} : undefined}>{!validateItem(cfg, printers).ok && '不匹配 · '}{capabilitySummary(printerFor(printers, cfg.printer),cfg.paper)}</span>
+              <span className="detail-item-cap" style={!validateItem(cfg, printers).ok ? {color:'#ba3325'} : undefined}>{!validateItem(cfg, printers).ok && '不匹配 · '}{manualMode(cfg)?cfg.paper+' · 手动双面 · 需翻纸':capabilitySummary(printerFor(printers, cfg.printer),cfg.paper)}</span>
               <span className="detail-item-meta">
-                <span>{cfg.paper} · {cfg.duplex === 'simplex' ? '单面' : cfg.duplex === 'shortEdge' ? '双面短边翻转' : '双面长边翻转'}</span>
+                <span>{cfg.paper} · {manualMode(cfg)?'手动双面':cfg.duplex === 'simplex' ? '单面' : cfg.duplex === 'shortEdge' ? '双面短边翻转' : '双面长边翻转'}</span>
                 <b>{money(cfg.price)}<em>/{cfg.unit || '面'}</em></b>
               </span>
             </div>
@@ -403,7 +418,7 @@ export function StackDetail({
               {usePlan && <button type="button" className="primary-print-btn plan-print" disabled={!jobs.length || !!rangeError} onClick={()=>onPlan(selectedFiles,item,pageRange)}>按文件配置一键打印</button>}
               <button type="button" className="primary-print-btn" onClick={handlePrint} disabled={!selectedFiles.length}>
                 <Printer size={17} />
-                {usePlan?'统一档位打印':'打印所选 '+(selectedFiles.length || '')+' 个'}
+                {manualMode(item)?'手动双面打印':usePlan?'统一档位打印':'打印所选 '+(selectedFiles.length || '')+' 个'}
               </button>
             </div>
           </div>
@@ -412,8 +427,13 @@ export function StackDetail({
             <button type="button" className="tool-chip" disabled={!selectedFiles.length} onClick={selectedTicket}><Tags size={14} /> 所选订单页（{jobs.length}）</button>
             <button type="button" className="tool-chip" onClick={() => { onArchive?.(stack.id, false); onClose?.(); }}><Tag size={14} /> {stack.archived ? '恢复到工作台' : '归档'}</button>
             <button type="button" className="tool-chip" disabled={stack.archived} title={stack.archived ? '请先恢复堆叠' : '添加文件'} onClick={() => onAddFiles?.(stack.id)}><Plus size={14} /> 添加文件</button>
+            <button type="button" className="tool-chip manual-open" disabled={!selectedFiles.length||!item} onClick={()=>{
+              if(rangeError)return notify(rangeError,'warn');
+              if(!manualDevices.length)return notify('没有可用的双面价格档位，请先在打印设置中添加','warn');
+              chooseManual(manualDevices.find(p=>p.name===item.printer)||manualDevices.find(p=>p.isDefault)||manualDevices[0],item);
+            }}><Printer size={14}/> 手动双面</button>
             <button type="button" className="tool-chip" onClick={() => onOpenImposition?.(selectedFiles, 'long')}><Scissors size={14} /> 长图分割</button>
-            <button type="button" className="tool-chip" onClick={() => onOpenImposition?.(selectedFiles, 'a3')}><LayoutGrid size={14} /> 文件拼版</button>
+            <button type="button" className="tool-chip" disabled={!selectedFiles.length} onClick={() => onOpenImposition?.(selectedFiles, 'split')}><LayoutGrid size={14} /> 文件拼版</button>
             <span className="detail-foot-note"><Info size={13} /> 双击文件可打开；拖动文件可加入其他堆叠</span>
           </div>
         </footer>
@@ -425,6 +445,24 @@ export function StackDetail({
         ) : null}
         </div>
       </div>
+      {manual&&<Modal open size="sm" className="manual-dialog" title="手动双面" subtitle="先打印正面，等你翻纸确认后再打印背面。" onClose={()=>setManual(null)}
+        footer={<><Button onClick={()=>setManual(null)}>取消</Button>
+          <Button className="manual-start" variant="primary" disabled={!manualItem||!totalPages} onClick={()=>{
+            setManual(null);
+            onPrint(selectedFiles,manualItem,{copies,pageRange,skipBlank:!!stack.skipBlank,mergePrint,collate,manual:manualItem.duplex});
+          }}>打印正面</Button></>}>
+        <div className="manual-fields">
+          <label>输出设备<Select value={manual.device} onChange={e=>chooseManual(manualDevices.find(p=>p.name===e.target.value),rate||item)}>
+            {manualDevices.map(p=><option key={p.name} value={p.name}>{p.displayName||p.name}</option>)}</Select></label>
+          <label>双面价格档位<Select className="manual-rate" value={rate?.id||''} onChange={e=>setManual({...manual,rate:e.target.value})}>
+            <option value="" disabled>请选择双面档位</option>
+            {rates.map(i=><option key={i.id} value={i.id}>{i.name} · {money(i.price)}/{i.unit||'面'}</option>)}
+          </Select></label>
+          {manualItem&&<p>{rate.paper} · {rate.color==='color'?'彩色':'黑白'} · {rate.duplex==='shortEdge'?'短边翻':'长边翻'} · {copies} 份 · 预计 {money(printCost(manualCounts,manualItem,copies).amount)}</p>}
+          {usePlan&&<p className="manual-note">本次将覆盖所选文件各自的档位和份数，请核对手机订单要求。</p>}
+          <p>{mergePrint?'合并后连续配对':'每个文件从新纸开始，逐个翻纸'}。单页无需翻纸。先用两页试印，确认进纸面和方向。请关闭驱动的逆序打印和跳过空白页。</p>
+        </div>
+      </Modal>}
       {specWarning ? (
         <Modal
           open

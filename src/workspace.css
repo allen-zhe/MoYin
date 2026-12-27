@@ -351,3 +351,19 @@
 .pm-duplex button[aria-pressed=true]{background:var(--accent-wash);color:var(--accent-dark);box-shadow:inset 0 0 0 1px var(--accent)}
 .pm-fields{gap:12px}
 .pm-match{margin-top:12px}
+
+.imposition-modal .imposition-mode {border-radius:13px; padding:10px; align-items:center}
+.imposition-modal .imposition-mode b {font-size:13px}
+.imposition-modal .imposition-mode small {font-size:11px;line-height:1.5}
+.imposition-modal .imposition-mode-icon {background:var(--accent-wash);color:var(--accent-dark)}
+.imposition-modal .imposition-mode.active {color:var(--accent-dark);border-color:var(--accent);background:var(--accent-mist);box-shadow:none}
+.imposition-modal .imposition-options small {font-size:12px;color:var(--secondary);line-height:1.6}
+
+.manual-turn,.manual-fields{display:grid;gap:13px;font-size:14px;line-height:1.65}
+.manual-fields label{display:grid;gap:6px}
+.manual-fields p,.manual-turn p,.manual-turn h3{margin:0;overflow-wrap:anywhere}
+.manual-note{display:block;padding:10px 12px;border-radius:12px;background:#fff3dc;color:#884407;font-size:13px;line-height:1.7}
+.manual-turn .btn{height:38px}
+.manual-open{color:var(--accent-dark)}
+
+.manual-turn{max-width:96vw;max-height:95vh;overflow:auto}

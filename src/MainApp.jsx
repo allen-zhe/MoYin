@@ -38,7 +38,8 @@ import { recordLabel, applyPayment, outstanding, recordPrint, recordStackJob } f
 import { planFiles, rowFor, sheetData, sheetHtml, labelTarget, labelFee } from './lib/orderSheet.js';
 import { makeQr } from './lib/label.js';
 import { createErpAdapter } from './lib/erp.js';
-import { validateItem, assignPrintersToItems, choosePrinter } from './lib/printerCaps.js';
+import { ManualTurn, sendManual } from './components/ManualTurn.jsx';
+import { manualMode, outputPatch, validateItem, assignPrintersToItems, choosePrinter } from './lib/printerCaps.js';
 import { VIRTUAL_PDF_NAME, withVirtualPrinter } from './lib/virtualPrinter.js';
 import { GITHUB_ISSUES_URL } from './lib/constants.js';
 
@@ -77,6 +78,7 @@ export function MainApp() {
   const [queueOpen, setQueueOpen] = useState(false);
   const [ctx, setCtx] = useState(null);
   const [toasts, setToasts] = useState([]);
+  const [turnPaper,setTurnPaper]=useState(null);
   const [printing, setPrinting] = useState(null);
   const submitting = useRef(false);
   const cleanupJob = useRef(null);
@@ -342,8 +344,9 @@ export function MainApp() {
       const tag = String(e.target?.tagName || '').toLowerCase();
       if (['input', 'textarea', 'select'].includes(tag) || e.target?.isContentEditable) return;
       if (e.key === 'Escape') {
-        if (customerPrompt || confirmState) return;
+        if (customerPrompt || confirmState || submitting.current || document.querySelector('.manual-dialog')) return;
         if (ctx) setCtx(null);
+        else if (imposition) return;
         else if (detailId) setDetailId(null);
         else if (dialog) {if(dialog==='printers')initialSetup.current=false;setDialog(null)}
         return;
@@ -558,13 +561,13 @@ export function MainApp() {
     notify(summary.join('，'), shared || result.skipped ? 'warn' : 'info');
   }
 
-  function createStackWithFiles(infos, source = 'manual') {
+  function createStackWithFiles(infos, source = 'manual', product=null) {
     const id = uid('s_');
     const now = Date.now();
     pushHistory();
     setState((prev) => {
       if (!prev) return prev;
-      const title = availableTitle(prev.stacks, source === 'watch' ? '自动整理 1' : '堆叠1');
+      const title = product?.title || availableTitle(prev.stacks, source === 'watch' ? '自动整理 1' : '堆叠1');
       const stack = {
         id,
         title,
@@ -577,7 +580,7 @@ export function MainApp() {
         updatedAt: now,
         archived: false,
         payment: 'none',
-        itemId: items[0]?.id || '',
+        itemId: product?.itemId || items[0]?.id || '',
       };
       return {
         ...prev,
@@ -766,6 +769,11 @@ export function MainApp() {
   }
 
   function patchSchemeItem(itemId, patch) {
+    const current=items.find(i=>i.id===itemId);
+    if(current && !('printer' in patch) && ('paper' in patch || 'duplex' in patch || 'color' in patch)){
+      const next={...current,...patch,manualDuplex:false};
+      patch={...patch,manualDuplex:outputPatch(next,printers,next.printer).manualDuplex};
+    }
     if ('printer' in patch) {
       const check = validateItem({ ...items.find(i => i.id === itemId), ...patch }, printers);
       if (!check.ok) return notify(check.error, 'error');
@@ -965,8 +973,13 @@ export function MainApp() {
       notify('请核对手机订单的规格、份数和装订要求后打印');
       return;
     }
-    const check = validateItem(item, printers);
+    if(manualMode(item))opts={...opts,manual:item.duplex};
+    const check = validateItem(opts.manual?{...item,duplex:'simplex'}:item, printers);
     if (!check.ok) return notify(check.error, 'error');
+    if(opts.manual){
+      if(check.printer.virtual)return notify('手动双面请选择实体打印机','warn');
+      item={...item,printer:check.printer.name,duplex:opts.manual,devmode:'',name:item.name+' · 手动双面'};
+    }
     if (!item.printer && listConfig) item={...item,printer:check.printer.name};
     if (check.unknown) notify('未能读取打印机驱动能力，将按当前配置发送；如打印异常请检查驱动。', 'warn');
     if (printing || submitting.current) return notify('已有任务正在提交，请稍后重试', 'warn');
@@ -1006,11 +1019,12 @@ export function MainApp() {
         }
         setPrinting((prev) => ({ ...prev, stage: 'spooling', percent: 80, title: '正在发送到打印机',
           detail: `${task.printer} · 第 ${bi + 1}/${batches.length} 个任务` }));
-        return executePrint({
+        const job={
           ...prepared, item, copies, simulate: state.settings.simulatePrint || boot.simulate, jobId,
           label: prepared.files.length === 1 ? prepared.files[0].name.replace(/\.[^.]+$/, '') : '',
           collate: opts.collate !== false,
-        });
+        };
+        return opts.manual?sendManual(job,setTurnPaper,check.printer.displayName||item.printer,bi+1,batches.length):executePrint(job);
       });
       const { sent, totalPages, coverage, result: lastResult, paths: virtualPaths, remaining, message } = run;
       const stateName = remaining && sent.length ? 'partial' : run.canceled ? 'canceled' : run.error ? 'failed' : 'done';
@@ -1099,7 +1113,7 @@ export function MainApp() {
     const item = items.find((i) => i.id === (target?.itemId || imposition.itemId)) || items[0];
     if (!item) return notify('没有可用的打印配置', 'error');
     const duplex = payload.mode === 'booklet' ? 'longEdge' : 'simplex';
-    const printItem = { ...item, paper: payload.paper, duplex, scale: 'fit',
+    const printItem = { ...item, manualDuplex:false, paper: payload.paper, duplex, scale: 'fit',
       devmode: item.paper === payload.paper && item.duplex === duplex ? item.devmode : '' };
     const check = validateItem(printItem, printers);
     if (!check.ok) return notify(check.error, 'error');
@@ -1655,7 +1669,7 @@ export function MainApp() {
           onReorderItems={reorderSchemeItems} onReorderFiles={reorderStackFiles}
           onMarkPaid={markPaid}
           onOpenImposition={(selectedFiles, mode) => setImposition({
-            files: selectedFiles || detailStack.files || [],
+            files: (selectedFiles || detailStack.files || []).filter(f=>f.role!=='cover'),
             mode,
             stackId: detailStack.id,
             itemId: detailStack.itemId || items[0]?.id,
@@ -1672,6 +1686,16 @@ export function MainApp() {
           dpi={state.settings.pdfDpi || 300}
           initialMode={imposition.mode}
           onClose={() => setImposition(null)}
+          onCreate={async (job,paper)=>{
+            const file=await window.cloudPrint.createLayout(job);
+            const current=items.find(i=>i.id===imposition.itemId);
+            const candidates=items.filter(i=>i.paper===paper&&i.duplex==='simplex');
+            const compatible=candidates.filter(i=>validateItem(i,printers).ok);
+            const preferred=compatible.find(i=>i.color===current?.color)||compatible[0]||candidates[0];
+            setImposition(null);
+            createStackWithFiles([file],'manual',{title:job.label+' · '+job.pages+'页',itemId:preferred?.id});
+            notify(compatible.length?'已生成独立 PDF，原文件已保留':'已生成 PDF，请先配置 '+paper+' 单面档位','info');
+          }}
           onPrint={printSheets}
           notify={notify}
         />
@@ -1813,7 +1837,8 @@ export function MainApp() {
         </Modal>
       ) : null}
 
-      {printing ? (
+      <ManualTurn turnPaper={turnPaper} setTurnPaper={setTurnPaper}/>
+      {printing && !turnPaper ? (
         <div className="print-overlay">
           <div className="print-progress-card">
             <div className="print-progress-head">

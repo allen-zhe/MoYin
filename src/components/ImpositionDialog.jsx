@@ -2,19 +2,27 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Layers3, BookOpen, Grid2X2, Repeat2, Scissors, Printer, RefreshCw, AlertTriangle, CheckCircle2, ChevronLeft, ChevronRight } from 'lucide-react';
 import { Modal, Button, Select, Spinner, Segmented } from './ui.jsx';
 import { renderFilePages } from '../lib/print.js';
-import { isImage } from '../lib/pdf.js';
+import { readBytes, previewLayout, isImage } from '../lib/pdf.js';
 import { splitLongImage, composePages, coverageOf } from '../lib/imposition.js';
 
 const MODES = [
+  { id:'split', name:'A3 拆成 A4', desc:'横版左右拆，竖版上下拆', icon:Scissors },
+  { id:'invoice', name:'发票排版', desc:'A5 尺寸放到 A4 上', icon:Layers3 },
   { id: 'long', name: '长图分割', desc: '把一张超长图片切成多页', icon: Scissors },
   { id: 'a3', name: 'A4 拼到 A3', desc: '两页 A4 合成一张 A3，自动识别横竖', icon: Layers3 },
-  { id: 'booklet', name: '小册子', desc: '骑马钉顺序，双面折页', icon: BookOpen },
+  { id: 'booklet', name: '小册子 · 未经测试', desc: '谨慎使用，建议先试印', icon: BookOpen },
   { id: 'nup', name: '多页合一', desc: '2 / 4 / 6 / 9 页合到一张', icon: Grid2X2 },
   { id: 'repeat', name: '重复拼版', desc: '同一页按行列复制满版', icon: Repeat2 },
 ];
 
-export function ImpositionDialog({ open, files, item, initialMode, dpi = 300, onClose, onPrint, notify }) {
+export function ImpositionDialog({ open, files, item, initialMode, dpi = 300, onClose, onPrint, onCreate, notify }) {
   const [mode, setMode] = useState(initialMode || 'a3');
+  const [position,setPosition]=useState('pair');
+  const [reverse,setReverse]=useState(false);
+  const [product,setProduct]=useState(null);
+  const [bookletAck,setBookletAck]=useState(false);
+  const [saving,setSaving]=useState(false);
+  const layout=mode==='split'||mode==='invoice';
   const [paper, setPaper] = useState('A4');
   const [landscape, setLandscape] = useState(false);
   const [overlap, setOverlap] = useState(0);
@@ -31,6 +39,7 @@ export function ImpositionDialog({ open, files, item, initialMode, dpi = 300, on
 
   const images = useMemo(() => (files || []).filter((f) => isImage(f)), [files]);
   const output = useMemo(() => {
+    if (mode==='split'||mode==='invoice')return {paper:'A4',landscape:false};
     if (mode === 'a3') return { paper: 'A3', landscape: true };
     if (mode === 'booklet') return { paper: 'A4', landscape: true };
     return { paper, landscape };
@@ -46,21 +55,36 @@ export function ImpositionDialog({ open, files, item, initialMode, dpi = 300, on
 
   useEffect(() => {
     if (!open) return;
+    setBookletAck(false);
     setSheets([]);
     setError('');
     setSourcePages([]);
     setPageIndex(0);
     generate();
+    return ()=>{runRef.current++};
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, mode, paper, landscape, overlap, nup, rows, cols, sourceIndex]);
+  }, [open, mode, paper, landscape, overlap, nup, rows, cols, sourceIndex, position, reverse]);
 
   async function generate() {
     if (!open) return;
     const run = ++runRef.current;
-    setBusy(true);
+    setProduct(null);setSheets([]);setBusy(true);
     setError('');
     try {
-      if (mode === 'long') {
+      if(layout){
+        const {layoutPdf}=await import('../lib/layoutPdf.js');
+        const inputs=[];
+        for(const file of files){
+          if(run!==runRef.current)return;
+          const render=()=>renderFilePages(file,item,{dpi});
+          if(file.ext?.toLowerCase()==='pdf')inputs.push({bytes:await readBytes(file.path),render});
+          else for(const page of await render())inputs.push({image:page.dataUrl});
+        }
+        const pdf=await layoutPdf(inputs,mode,position,reverse);
+        const previews=await previewLayout(pdf.bytes,()=>run!==runRef.current);
+        if(run!==runRef.current)return;
+        setProduct(pdf);setSheets(previews);
+      } else if (mode === 'long') {
         if (!images.length) throw new Error('长图分割只支持 JPG / PNG / WEBP 等图片，请先在堆叠中选中一张长图。');
         const all = [];
         for (const file of images) {
@@ -100,16 +124,26 @@ export function ImpositionDialog({ open, files, item, initialMode, dpi = 300, on
     onPrint?.({ sheets, paper: output.paper, landscape: sheetLandscape, coverage: coverageOf(sheets), mode, usedFiles });
   }
 
+  const blocked=mode==='booklet'&&!bookletAck;
   const modeInfo = MODES.find((m) => m.id === mode);
+  async function create(){
+    if(saving||busy||!sheets.length||layout&&!product)return;
+    setSaving(true);
+    try{
+      const job=layout?{bytes:product.bytes}:{images:sheets.map(p=>p.dataUrl),orientations:sheets.map(p=>p.width>p.height),pageSize:output.paper,copies:1,duplex:'simplex'};
+      await onCreate({...job,label:modeInfo.name,pages:sheets.length},output.paper);
+    }catch(err){notify(err.message||'生成 PDF 失败','error')}
+    finally{setSaving(false)}
+  }
   const coverage = coverageOf(sheets);
   const idx = Math.max(0, Math.min(pageIndex, sheets.length - 1));
 
   return (
     <Modal
       open={open}
-      onClose={onClose}
+      onClose={saving?undefined:onClose}
       title="长图分割与文件拼版"
-      subtitle="选择模板，生成新的页面后再送给当前打印档位。"
+      subtitle="按堆叠顺序处理所选文件的全部页面。生成 PDF 后会新建堆叠，保留原件，不自动打印或计费。"
       size="lg"
       className="imposition-modal"
       footer={(
@@ -118,8 +152,9 @@ export function ImpositionDialog({ open, files, item, initialMode, dpi = 300, on
             {sheets.length ? `${sheets.length} 张成品页 · 预计覆盖率 ${(coverage * 100).toFixed(1)}%` : '等待生成预览'}
           </span>
           <div className="imposition-foot-actions">
-            <Button variant="ghost" size="sm" icon={RefreshCw} onClick={generate} disabled={busy}>重新生成</Button>
-            <Button variant="primary" size="sm" icon={Printer} onClick={print} disabled={busy || !sheets.length}>打印这些页</Button>
+            <Button variant="ghost" size="sm" icon={RefreshCw} onClick={generate} disabled={busy||saving}>重新生成</Button>
+            {!layout&&<Button variant="ghost" size="sm" icon={Printer} onClick={print} disabled={blocked||busy||saving||!sheets.length}>直接打印</Button>}
+            <Button className="create-layout" variant="primary" size="sm" disabled={blocked||busy||saving||!sheets.length} onClick={create}>{saving?'正在保存…':'生成 PDF 到工作台'}</Button>
           </div>
         </>
       )}
@@ -139,6 +174,16 @@ export function ImpositionDialog({ open, files, item, initialMode, dpi = 300, on
           </div>
 
           <div className="imposition-options">
+            {mode==='booklet'&&<label className="manual-note"><b>小册子未经实机测试，请谨慎使用。</b><br/>请先试印一份，折叠核对页序和背面方向后再批量打印。<br/>
+              <input type="checkbox" checked={bookletAck} onChange={e=>setBookletAck(e.target.checked)}/> 我已了解风险，继续使用</label>}
+            {mode==='split'&&<label className="field"><span className="field-label">沿长边中点平分，每页生成两张 A4</span>
+              <Select value={reverse?'reverse':'normal'} onChange={e=>setReverse(e.target.value==='reverse')}>
+                <option value="normal">先左后右 / 先上后下</option><option value="reverse">先右后左 / 先下后上</option>
+              </Select><small>其他尺寸也会平分并等比适配 A4。</small></label>}
+            {mode==='invoice'&&<label className="field"><span className="field-label">每页按一张发票处理 · 等比适配 A5</span>
+              <Select value={position} onChange={e=>setPosition(e.target.value)}>
+                <option value="pair">两张合排 · 单数末张放上方</option><option value="top">每张单独放上方</option><option value="bottom">每张单独放下方</option>
+              </Select><small>仅生成打印副本，请保留电子发票原件。</small></label>}
             {mode === 'long' ? (
               <>
                 <label className="field">
@@ -246,7 +291,7 @@ export function ImpositionDialog({ open, files, item, initialMode, dpi = 300, on
               <span>{sheets.length ? `第 ${idx + 1} / ${sheets.length} 张` : '—'}</span>
               <button type="button" className="pager-btn" disabled={idx >= sheets.length - 1} onClick={() => setPageIndex((i) => Math.min(sheets.length - 1, i + 1))} aria-label="下一页"><ChevronRight size={15} /></button>
             </div>
-            <span>{files?.length || 0} 个源文件 · {sourcePages.length || sheets.length} 页</span>
+            <span>{files?.length || 0} 个源文件 · {product?.count || sourcePages.length || sheets.length} 页</span>
           </div>
         </div>
       </div>

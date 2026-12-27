@@ -11,7 +11,8 @@ import { preparePrint, executePrint, shouldMergePrint } from './lib/print.js';
 import { money, uid } from './lib/format.js';
 import { printCost, runBatches } from './lib/printRun.js';
 import { withVirtualPrinter } from './lib/virtualPrinter.js';
-import { validateItem } from './lib/printerCaps.js';
+import { ManualTurn, sendManual } from './components/ManualTurn.jsx';
+import { manualMode, validateItem } from './lib/printerCaps.js';
 import { rowFor } from './lib/orderSheet.js';
 
 export function QuickApp() {
@@ -22,6 +23,7 @@ export function QuickApp() {
   const [items, setItems] = useState([]);
   const [printers, setPrinters] = useState([]);
   const [quick, setQuick] = useState({ customer: '散客', amount: 0, copies: 1, count: 0, items: [] });
+  const [turnPaper,setTurnPaper]=useState(null);
   const [printing, setPrinting] = useState(null);
   const [pinned, setPinned] = useState(false);
   const [toasts, setToasts] = useState([]);
@@ -94,10 +96,11 @@ export function QuickApp() {
         onProgress: (p) => setPrinting((prev) => prev?.jobId === jobId ? ({ ...prev, ...p }) : prev),
       }), (prepared, i) => {
         setPrinting({ percent: 82, stage: 'spooling', title: `正在发送 ${i + 1}/${batches.length}` });
-        return executePrint({
+        const job={
           ...prepared, item, copies, simulate: stateRef.current.settings.simulatePrint, jobId,
           label: prepared.files.length === 1 ? prepared.files[0].name.replace(/\.[^.]+$/, '') : '',
-        });
+        };
+        return manualMode(item)?sendManual(job,setTurnPaper,check.printer.displayName||item.printer,i+1,batches.length):executePrint(job);
       });
       if (run.message) notify(run.message, run.error ? 'error' : 'warn');
       if (run.paths.length) notify('已保存检查 PDF ' + run.paths.length + ' 个，未计费', 'success');
@@ -180,7 +183,8 @@ export function QuickApp() {
             setChoosing(false);
           }
         }} />}
-      {printing ? (
+      <ManualTurn turnPaper={turnPaper} setTurnPaper={setTurnPaper}/>
+      {printing && !turnPaper ? (
         <div className="print-overlay">
           <div className="print-progress-card">
             <div className="print-progress-head">

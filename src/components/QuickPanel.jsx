@@ -109,7 +109,7 @@ export function QuickPanel({
               <span title={displayPrinter(item)}>{displayPrinter(item)}</span>
             </div>
             <div className="quick-slot-bottom">
-              <span className="slot-spec">{item.paper} · {item.duplex === 'simplex' ? '单面' : item.duplex === 'shortEdge' ? '双面短边翻' : '双面长边翻'}</span>
+              <span className="slot-spec">{item.paper} · {item.manualDuplex&&item.duplex!=='simplex'?'手动双面':item.duplex === 'simplex' ? '单面' : item.duplex === 'shortEdge' ? '双面短边翻' : '双面长边翻'}</span>
               <span className="slot-price">{money(item.price)}<em>/{item.unit || '面'}</em></span>
             </div>
           </div>

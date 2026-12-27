@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Plus, Trash2, Copy, GripVertical, ShieldCheck } from 'lucide-react';
 import { Modal, Button, Input, Select } from './ui.jsx';
 import { money } from '../lib/format.js';
-import { printerFor, capabilitySummary, validateItem, supportsDuplex } from '../lib/printerCaps.js';
+import { manualMode, outputChoices, outputValue, outputPatch, printerFor, capabilitySummary, validateItem } from '../lib/printerCaps.js';
 import { tierSummary, priceModeOf, normalizeTiers } from '../lib/pricing.js';
 import { TierPriceDialog } from './TierPriceDialog.jsx';
 
@@ -281,7 +281,7 @@ export function PrintSettings({ open, state, items, printers, priceUnlocked = tr
                 </td>
                 <td>
                   <select className="cell-select" value={item.duplex} onChange={(e) => onUpdateItem?.(item.id, { duplex: e.target.value })}>
-                    {DUPLEX_OPTIONS.map((o) => <option disabled={o.value!=='simplex'&&!supportsDuplex(printerFor(printers,item.printer),item.paper)} key={o.value} value={o.value}>{o.label}</option>)}
+                    {DUPLEX_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
                   </select>
                 </td>
                 <td>
@@ -295,13 +295,13 @@ export function PrintSettings({ open, state, items, printers, priceUnlocked = tr
                   </select>
                 </td>
                 <td>
-                  <select className="cell-select printer-cell" value={item.printer || ''} onChange={(e) => onUpdateItem?.(item.id, { printer: e.target.value })} title={capabilitySummary(printerFor(printers, item.printer),item.paper)}>
+                  <select className="cell-select printer-cell" value={outputValue(item,printers)} onChange={(e) => onUpdateItem?.(item.id, outputPatch(item,printers,e.target.value))} title={manualMode(item)?item.paper+' · 手动双面 · 需翻纸':capabilitySummary(printerFor(printers, item.printer),item.paper)}>
                     <option value="">{printers.some(p=>p.managed)?'门店默认':'系统默认'}</option>
-                  {item.printer && !printers.some(p=>p.name===item.printer) && <option hidden disabled value={item.printer}>请重新选择</option>}
-                    {printers.map((p) => <option key={p.name} value={p.name}>{p.displayName}</option>)}
+                  {outputValue(item,printers)==='unavailable://' && <option hidden disabled value="unavailable://">请重新选择</option>}
+                    {outputChoices(item,printers).map(p=><option key={p.value} value={p.value}>{p.label}</option>)}
                   </select>
                   <span className={`printer-cap ${capabilityBad(item) ? 'bad' : ''}`}>
-                    {capabilitySummary(printerFor(printers, item.printer),item.paper)}
+                    {manualMode(item)?item.paper+' · 手动双面 · 需翻纸':capabilitySummary(printerFor(printers, item.printer),item.paper)}
                   </span>
                 </td>
                 <td className="ops-cell">

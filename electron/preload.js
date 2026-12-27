@@ -34,6 +34,7 @@ contextBridge.exposeInMainWorld('cloudPrint', {
   erpRequest: (payload) => ipcRenderer.invoke('erp:request', payload),
   printHtml: (job) => ipcRenderer.invoke('print:html', job),
   printImages: (job) => ipcRenderer.invoke('print:images', job),
+  createLayout: (job) => ipcRenderer.invoke('pdf:layout', job),
   exportPdf: (job) => ipcRenderer.invoke('pdf:export', job),
   diagnoseReceive: (address) => ipcRenderer.invoke('receive:diagnose', address),
   receiveInfo: () => ipcRenderer.invoke('receive:info'),

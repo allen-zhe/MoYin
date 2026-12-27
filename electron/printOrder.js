@@ -46,4 +46,13 @@ function buildOrientationOrder(order, orientations, fallbackLandscape = false) {
   });
 }
 
-module.exports = { buildPrintOrder, buildOrientationOrder };
+// 先按双面规则配成纸张，再拆为两个单面任务。奇数页末张也需要空背，避免下一份错位。
+function manualOrder(pages,copies,collate,side){
+  if(!['front','back','reverse'].includes(side))throw new Error('无效的手动双面请求');
+  const paired=buildPrintOrder(pages,copies,collate,'longEdge');
+  if(paired.length%2)paired.push(-1);
+  const order=paired.filter((_,i)=>i%2===(side==='front'?0:1));
+  return side==='reverse'?order.reverse():order;
+}
+
+module.exports = { manualOrder, buildPrintOrder, buildOrientationOrder };
