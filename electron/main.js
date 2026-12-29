@@ -604,7 +604,8 @@ function registerIpc() {
   ipcMain.handle('office:convert', async (_e, filePath) => {
     try {
       const pdfPath = await convertOffice(filePath, officeEngineSetting());
-      return { ok: true, pdfPath };
+      const stat = await fs.promises.stat(pdfPath);
+      return { ok: true, pdfPath, size: stat.size, mtime: stat.mtimeMs };
     } catch (err) {
       return { ok: false, error: normalizeError(err) };
     }

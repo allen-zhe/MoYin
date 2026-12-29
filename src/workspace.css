@@ -321,9 +321,9 @@
 /* 门店设备与打印档位分开管理，长队列名可换行。 */
 .pm{max-width:940px}
 .pm-layout{display:grid;grid-template-columns:32% 1fr;gap:24px;font-size:13px}
-.pm-layout header,.pm-device,.pm-layout header button,.pm-options,.pm-match{display:flex;align-items:center;gap:10px}
+.pm-layout header,.pm-device,.pm-layout header > button,.pm-options,.pm-match{display:flex;align-items:center;gap:10px}
 .pm-layout header{justify-content:space-between;min-height:38px;overflow-wrap:anywhere}
-.pm-layout button{background:transparent;border:none;color:var(--accent-dark);padding:6px;cursor:pointer}
+.pm-layout button:where(:not(.toggle)){background:transparent;border:none;color:var(--accent-dark);padding:6px;cursor:pointer}
 .pm-rail{background:#f3f5f9;border-radius:18px;padding:9px;overflow:auto;max-height:425px}
 .pm-rail header{padding:0 6px;color:#626d81}
 .pm-row{position:relative}

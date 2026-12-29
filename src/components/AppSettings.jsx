@@ -135,8 +135,8 @@ export function AppSettings({ open, settings, receive, initialAnchor, priceUnloc
 
           {anchor === 'print' ? (
             <>
-              <h4>PDF 打印方式</h4>
-              <Row label="PDF 作为图片打印" hint="默认原生打印，清晰度由打印机属性控制。出现缺字或排版异常时再开启。">
+              <h4>PDF 与 Office 打印方式</h4>
+              <Row label="PDF 作为图片打印" hint="Word、PPT、Excel 转为 PDF 后也默认原生打印。开启后以上文件均作为图片打印，适用于缺字或排版异常。">
                 <Toggle checked={!!settings.pdfAsImage} onChange={(v) => update({ pdfAsImage: v })} label="PDF 作为图片打印" />
               </Row>
               <h4>打印后处理</h4>

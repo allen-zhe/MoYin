@@ -127,8 +127,15 @@ export async function preparePrint(files, item, options = {}) {
         stage: 'render', fileIndex: fi, fileCount: files.length, name: file.name,
         page: n, pageTotal: total, percent: Math.round(((fi + n / Math.max(1, total)) / files.length) * 70),
       });
-      rendered = nativePdf && isPdf(file)
-        ? await preparePdfPages(file, pageRange, skipBlank, progress)
+      // 转换器按源文件版本复用缓存。送印校验必须使用生成的 PDF 自身的大小和时间。
+      let source = file;
+      if (nativePdf && isOffice(file)) {
+        const pdf = await window.cloudPrint.convertOffice(file.path);
+        if (!pdf?.ok || !pdf.pdfPath) throw new Error(pdf?.error || 'Office 文档转换失败');
+        source = { ext:'pdf', path:pdf.pdfPath, size:pdf.size, mtime:pdf.mtime };
+      }
+      rendered = nativePdf && isPdf(source)
+        ? await preparePdfPages(source, pageRange, skipBlank, progress)
         : await renderFilePages(file, item, { dpi: dpiFor(file), range: pageRange, onProgress: progress });
     } catch (err) {
       throw new Error(`${file.name}：${err.message}`);

@@ -68,7 +68,7 @@ async function run() {
       files:[{id:'f'+i,path:String(i),name:(i>=6?'归档-':'')+names[i%6]+'.pdf',ext:'pdf',pages:1,printed:printed?1:0}]};
   });
   if(process.argv.includes('--tickets')){
-    Object.assign(state.settings,{autoLabel:true,labelFollow:true,labelPaid:true,labelPrice:.2,simulatePrint:false});
+    Object.assign(state.settings,{autoLabel:true,labelPaid:true,simulatePrint:false});
     for(const item of state.schemes[0].items) if(item.color==='color') item.printer='Studio Color';
     const first=state.stacks[0];
     first.source='receive';
@@ -126,7 +126,7 @@ async function run() {
   fs.writeFileSync(preview,fs.readFileSync(index,'utf8').replace('<head>','<head>'+mock));
   const win=new BrowserWindow({show:false,width:1440,height:940,useContentSize:true,webPreferences:{sandbox:true,contextIsolation:true,backgroundThrottling:false}});
   const wc=win.webContents;
-  const js=code=>wc.executeJavaScript(code);
+  const js=code=>wc.executeJavaScript(code).catch(err=>{console.error(code.slice(0,160));throw err});
   const errors=[];
   wc.on('console-message',(_,level,msg)=>{if(level>=3)errors.push(msg)});
   const click=async(sel)=>{await js('document.querySelector('+JSON.stringify(sel)+').click()');await delay(90)};
@@ -145,6 +145,20 @@ async function run() {
   if(devices){
     await click('.modal-close');
     await snap('initial');
+    const toggle = '.pm-fields .toggle';
+    const initial = await js("document.querySelector('.pm-fields .toggle').ariaChecked === 'true'");
+    for (const enabled of [!initial, initial]) {
+      await click(toggle);
+      await delay(250);
+      const geometry = await js(`(() => {
+        const button = document.querySelector('.pm-fields .toggle');
+        const track = button.querySelector('.toggle-track').getBoundingClientRect();
+        const knob = button.querySelector('.toggle-knob').getBoundingClientRect();
+        return [button.ariaChecked, track.width, track.height, knob.top-track.top,
+          track.bottom-knob.bottom, button.ariaChecked === 'true' ? track.right-knob.right : knob.left-track.left];
+      })()`);
+      assert.deepEqual(geometry, [String(enabled), 46, 25, 3, 3, 3]);
+    }
     assert.equal(await js("document.querySelectorAll('.pm-device').length"),3);
     await js("const field=document.querySelector('.pm-alias');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(field,'前台黑白机');field.dispatchEvent(new Event('input',{bubbles:true}))");
     await click('.pm-papers button:nth-child(2)');
@@ -279,6 +293,61 @@ async function run() {
   if(process.argv.includes('--tickets')){
     await js("[...document.querySelectorAll('button')].find(b=>b.textContent==='订单页与标签').click()");
     await snap('settings-ticket');
+    await click('.sheet-color button:last-child');
+    assert.match(await js("document.querySelector('.ticket-controls [role=status]').textContent"),/彩色单面.*2.00/);
+    await click('.sheet-color button:first-child');
+    await delay(350);
+    const point=await js(`(()=>{
+      const frame=document.querySelector('.ticket-preview iframe');
+      const r=frame.getBoundingClientRect(), k=r.width/frame.offsetWidth;
+      const b=frame.contentDocument.querySelector('[data-part=footer]').getBoundingClientRect();
+      window.guideTargets=[r.left+r.width*.04+k*b.width/2,r.right-r.width*.04-k*b.width/2,r.left+r.width/2].map(Math.round);
+      frame.contentDocument.addEventListener('pointerdown',e=>window.dragId=e.pointerId);
+      return {x:Math.round(r.left+k*(b.left+b.width/2)),y:Math.round(r.top+k*(b.top+b.height/2))};
+    })()`);
+    wc.sendInputEvent({type:'mouseMove',...point});
+    await delay(150);
+    wc.sendInputEvent({type:'mouseDown',...point,button:'left',clickCount:1});
+    await delay(80);
+    const guideDoc="document.querySelector('.ticket-preview iframe').contentDocument";
+    for(const [i,x] of (await js("window.guideTargets")).entries()){
+      wc.sendInputEvent({type:'mouseMove',x:x+3,y:point.y+37,modifiers:['leftButton']});
+      await wc.capturePage();
+      await delay(500);
+      const delta=await js(`(()=>{
+        const doc=${guideDoc}, b=doc.querySelector('[data-part=footer]').getBoundingClientRect();
+        const w=doc.body.getBoundingClientRect().width;
+        return [b.left-w*.04,b.right-w*.96,(b.left+b.right-w)/2][${i}];
+      })()`);
+      assert.deepEqual(errors,[]);
+      assert.ok(Math.abs(delta)<.15,'guide '+i+' offset '+delta);
+    }
+    await snap('guides');
+    // 隐藏窗口下 sendInputEvent 的鼠标修饰键不稳定，显式发送带 Alt 的指针事件。
+    await js(`(()=>{
+      const doc=${guideDoc};
+      const b=doc.querySelector('[data-moving]').getBoundingClientRect();
+      doc.dispatchEvent(new PointerEvent('pointermove',{pointerId:window.dragId,altKey:true,
+        clientX:b.left+b.width/2-4,clientY:b.top+b.height/2}));
+    })()`);
+    assert.ok(await js(guideDoc+".querySelector('.alignment-guides').hidden"));
+    assert.ok(await js("Math.abs(parseFloat("+guideDoc+".querySelector('[data-moving]').style.translate))>.5"));
+    wc.sendInputEvent({type:'mouseMove',x:point.x+2,y:point.y+37,modifiers:['leftButton']});
+    await wc.capturePage();
+    await delay(500);
+    wc.sendInputEvent({type:'mouseUp',x:point.x,y:point.y+37,button:'left',clickCount:1});
+    await delay(500);
+    assert.ok(await js("!"+guideDoc+".querySelector('.alignment-guides')"));
+    assert.ok(await js("window.saved.settings.labelOffsets['sheet-210x297'].footer.y>10"));
+    assert.ok(await js("document.querySelector('.ticket-preview iframe').srcdoc.includes('translate:')"));
+    await snap('moved');
+    await click('.label-settings-modal .modal-close');
+    await js("[...document.querySelectorAll('button')].find(b=>b.textContent==='订单页与标签').click()");
+    await delay(350);
+    assert.ok(await js("document.querySelector('.ticket-preview iframe').srcdoc.includes('translate:')"));
+    await click('.sheet-tools button');
+    await delay(400);
+    assert.deepEqual(await js("window.saved.settings.labelOffsets['sheet-210x297']"),{});
     assert.ok(await js("document.querySelector('.ticket-preview iframe').srcdoc.includes('文件名称')"));
     await js("document.querySelector('.label-settings-modal button').click()");
     await delay(300);
@@ -309,7 +378,7 @@ async function run() {
       await js("[...document.querySelectorAll('.stack-card button')].find(b=>b.textContent==='一键打印').click()");
       await delay(2000);
     };
-    assert.equal(await js('window.saved.stacks.find(s=>s.source==="receive").frozenAmount'),5.2);
+    assert.equal(await js('window.saved.stacks.find(s=>s.source==="receive").frozenAmount'),6);
     assert.deepEqual(errors,[]);
     await rerun("archive");
     assert.deepEqual(await js('window.sent'),[['Studio A4',1,false],['Studio Color',2,true],['Studio Color',1,false,true]]);

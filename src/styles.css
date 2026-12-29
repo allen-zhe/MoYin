@@ -730,7 +730,12 @@ button:focus-visible, .stack-card:focus-visible { outline:3px solid var(--accent
 .ticket-controls summary{cursor:pointer;color:var(--accent-dark)}
 .ticket-fields{display:grid;grid-template-columns:repeat(2,1fr)}
 .ticket-fields label{justify-content:flex-start}
-.ticket-preview{background:#eef0f4;border-radius:14px;padding:12px}
+.sheet-color,.sheet-tools{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:7px 0}
+.sheet-tools{position:sticky;top:-12px;z-index:1;background:#eef0f4;font-size:12px;color:#52627b;margin-bottom:8px}
+.sheet-color div{display:flex;background:#eff2f7;padding:3px;border-radius:12px;width:62%}
+.sheet-color button{flex:1;border:0;background:transparent;color:inherit;border-radius:9px;padding:7px;cursor:pointer}
+.sheet-color button[aria-pressed=true]{background:var(--accent);color:white;box-shadow:0 2px 5px var(--accent-shadow)}
+.ticket-preview{min-width:0;background:#eef0f4;border-radius:14px;padding:12px}
 .ticket-preview iframe{width:100%;height:100%;background:white;border:none;box-shadow:0 3px 12px #17243914}
 .label-settings-modal .modal-foot{align-items:center;font-size:13px}
 .label-settings-modal .modal-foot span:first-child{margin-right:auto}

@@ -2,22 +2,28 @@ import { useState, useEffect } from 'react';
 import { Modal, Button, Toggle } from './ui.jsx';
 import { money } from '../lib/format.js';
 import { makeQr } from '../lib/label.js';
-import { labelFee, labelTarget, sheetData, sheetHtml } from '../lib/orderSheet.js';
+import { SheetPreview } from './SheetPreview.jsx';
+import { followsBody, sheetQuote, labelTarget, sheetData, sheetHtml } from '../lib/orderSheet.js';
 
 const sample = {id:'sample_000022',title:'示例订单',customer:'示例顾客',phone:'',delivery:{code:'22-1',method:'自取'},
   files:[{name:'课程讲义.pdf',pages:4,requestedCopies:18}],frozenAmount:18};
 const sampleItem={paper:'A4',duplex:'longEdge',color:'mono'};
 const options = {contact:'客户与配送',qr:'订单二维码',amount:'订单金额',note:'备注',paper:'纸张',color:'颜色',duplex:'单双面',layout:'版面',range:'范围',pages:'页数',sheets:'用纸',copies:'份数'};
 
-export function LabelSettings({open,settings:s,printers,onClose,onChange,onPrintTest,onOpenPreferences,target,onSubmit,onDelivery,busy}) {
+export function LabelSettings({open,items,settings:s,printers,onClose,onChange,onPrintTest,onOpenPreferences,target,onSubmit,onDelivery,busy}) {
   const [qr,setQr]=useState('');
   const [error,setError]=useState('');
   const compact=s.labelTemplate==='compact';
   const stack=target || sample;
-  const fee=target?labelFee(s,stack):0;
+  const native=printers.filter(p=>!p.virtual);
+  const route=labelTarget(s,target || {...sample,printedPrinter:native.find(p=>p.isDefault)?.name || native[0]?.name},printers);
+  const quote=route.error?{fee:0}:sheetQuote(s,stack,items,route);
+  const fee=target?quote.fee:0;
   const data=sheetData(stack,sampleItem,s);
   data.amount=Math.round((data.amount+fee)*100)/100;
   data.fee=fee;
+  if(fee)data.paid=false;
+  data.printerIndex=s.printerIndexes?.[route.device]||'';
   const code=JSON.stringify([data.short,data.customer,data.pages,data.amount,data.hideCustomer,data.hideAmount]);
   useEffect(()=>{
     if(!open)return;
@@ -26,8 +32,6 @@ export function LabelSettings({open,settings:s,printers,onClose,onChange,onPrint
     return ()=>{alive=false};
   },[open,code]);
   if(!open)return null;
-  const native=printers.filter(p=>!p.virtual);
-  const route=labelTarget(s,target || {...sample,printedPrinter:native.find(p=>p.isDefault)?.name || native[0]?.name},printers);
   const field=(key,label,defaultValue='',type='text')=><label>{label}<input type={type} min={type==='number'?0:undefined} step="any" value={s[key]??defaultValue} onChange={e=>onChange({[key]:type==='number'?Number(e.target.value):e.target.value})}/></label>;
   const toggle=(key,label)=><label>{label}<Toggle label={label} checked={!!s[key]} onChange={v=>onChange({[key]:v})}/></label>;
   async function picture(file){
@@ -45,23 +49,26 @@ export function LabelSettings({open,settings:s,printers,onClose,onChange,onPrint
     subtitle={target?'本次包含 '+data.fileCount+' 个文件，预览确认后送印。':'模板和打印偏好自动保存在本机。测试打印不收费。'}
     footer={<><span>{route.error || route.device} {fee>0?' · 加收 '+money(fee):''}</span>
       <Button variant="ghost" onClick={onClose}>关闭</Button>
-      <Button variant="primary" disabled={busy||!!route.error} onClick={target?onSubmit:onPrintTest}>{busy?'正在送印…':target?'确认打印':'打印测试页'}</Button></>}>
+      <Button variant="primary" disabled={busy||!!route.error||!!(target&&quote.error)} onClick={target?onSubmit:onPrintTest}>{busy?'正在送印…':target?'确认打印':'打印测试页'}</Button></>}>
     <div className="ticket-editor">
       <div className="ticket-controls">
         <label>模板<select value={s.labelTemplate||'sheet'} onChange={e=>onChange({labelTemplate:e.target.value})}><option value="sheet">完整订单页</option><option value="compact">小型取件标签</option></select></label>
         {toggle('autoLabel','自动打印订单页')}
         <label>订单页顺序<select value={s.labelOrder || 'first'} onChange={e=>onChange({labelOrder:e.target.value})}><option value="first">第一张 · 正文之前</option><option value="last">最后一张 · 正文之后</option></select></label>
         <small>按提交顺序排列。先打时金额和用纸为预估，跨设备出纸顺序由打印机决定。</small>
-        {toggle('labelFollow',s.labelOrder==='last'?'跟随最后一台正文打印机':'跟随第一台正文打印机')}
-        {!s.labelFollow && <label>输出设备<select className="label-device" value={s.labelPrinter||''} onChange={e=>onChange({labelPrinter:e.target.value})}><option value="">{printers.some(p=>p.managed)?'门店默认':'系统默认'}</option>
+        <label>{s.labelOrder==='last'?'跟随最后一台正文打印机':'跟随第一台正文打印机'}<Toggle label="跟随正文打印机" checked={followsBody(s)} onChange={labelFollow=>onChange({labelFollow})}/></label>
+        {!followsBody(s) && <label>输出设备<select className="label-device" value={s.labelPrinter||''} onChange={e=>onChange({labelPrinter:e.target.value})}><option value="">{printers.some(p=>p.managed)?'门店默认':'系统默认'}</option>
                   {s.labelPrinter && !printers.some(p=>p.name===s.labelPrinter) && <option hidden disabled value={s.labelPrinter}>请重新选择</option>}{native.map(p=><option key={p.name} value={p.name}>{p.displayName||p.name}</option>)}</select></label>}
         <button className="tool-chip" onClick={()=>onOpenPreferences(route.device)} disabled={!route.device}>打印机首选项</button>
         <label>纸张<select value={s.labelPaper==='auto'?'A4':s.labelPaper} onChange={e=>onChange({labelPaper:e.target.value})}>{['A4','A5','B5','A3','custom'].map(p=><option key={p} value={p}>{p==='custom'?'自定义':p}</option>)}</select></label>
         {s.labelPaper==='custom'&&<>{field('labelWidth','宽度 mm',210,'number')}{field('labelHeight','高度 mm',297,'number')}</>}
         <label>方向<select value={s.labelOrientation} onChange={e=>onChange({labelOrientation:e.target.value})}><option value="portrait">纵向</option><option value="landscape">横向</option></select></label>
-        {toggle('labelColor','彩色输出（关闭为黑白）')}
+        <div className="sheet-color">输出颜色<div role="group" aria-label="订单页颜色">
+          {['黑白','彩色'].map((name,i)=><button type="button" key={name} aria-pressed={!!s.labelColor===!!i} onClick={()=>onChange({labelColor:!!i})}>{name}</button>)}
+        </div></div>
         {toggle('labelPaid','订单页收费 · 每单一次')}
-        {s.labelPaid&&field('labelPrice','单价（元）',0,'number')}
+        {s.labelPaid&&<small role="status">{stack.labelCharged?'本单已收费，重打不再收费':quote.error || route.error ||
+          '按当前方案 · '+quote.rate.name+' · '+money(quote.fee)+' / 单'}</small>}
         {target && <details open><summary>本单取件与配送</summary>{Object.entries({code:'取件码',method:'取件方式',phone:'联系电话',address:'详细地址',note:'订单备注'}).map(([key,name])=><label key={key}>{name}<input maxLength={120} value={target.delivery?.[key]??data[key]??(key==='code'?data.short:'')} onChange={e=>onDelivery({...target.delivery,[key]:e.target.value})}/></label>)}</details>}
         <h4>商家内容</h4>{field('labelShopName','店名','墨印')}
         <textarea aria-label="页脚文字" placeholder="输入取件提醒、营业时间或店铺介绍" rows={3} value={s.labelFooter??''} onChange={e=>onChange({labelFooter:e.target.value})}/>
@@ -75,7 +82,7 @@ export function LabelSettings({open,settings:s,printers,onClose,onChange,onPrint
         {field('labelScale','缩放倍数',1,'number')}
         <label>设备编号<input type="number" min="1" max="99" value={s.printerIndexes?.[route.device]||''} onChange={e=>onChange({printerIndexes:{...s.printerIndexes,[route.device]:e.target.value}})}/></label></>}
       </div>
-      <div className="ticket-preview"><iframe title="订单页预览" sandbox="" srcDoc={sheetHtml(data,qr,s)} style={{filter:s.labelColor?'none':'grayscale(1)'}}/></div>
+      <SheetPreview html={sheetHtml(data,qr,s)} settings={s} onChange={onChange}/>
     </div>
   </Modal>;
 }

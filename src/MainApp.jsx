@@ -35,7 +35,7 @@ import { preparePrint, executePrint, sheetsToHtml, shouldMergePrint } from './li
 import { fileRevision, getPdfPageCount } from './lib/pdf.js';
 import { printCost, runBatches } from './lib/printRun.js';
 import { recordLabel, applyPayment, outstanding, recordPrint, recordStackJob } from './lib/printRecord.js';
-import { planFiles, rowFor, sheetData, sheetHtml, labelTarget, labelFee } from './lib/orderSheet.js';
+import { planFiles, rowFor, sheetData, sheetHtml, labelTarget, sheetQuote } from './lib/orderSheet.js';
 import { makeQr } from './lib/label.js';
 import { createErpAdapter } from './lib/erp.js';
 import { ManualTurn, sendManual } from './components/ManualTurn.jsx';
@@ -1048,7 +1048,7 @@ export function MainApp() {
       const receipt = {
         id: jobId, time: now, fileIds: ids, item, copies, batchPages: run.pages, amount, coverage,
         printer: sentPrinter, autoPayment: state.settings.autoPayment,
-        ticketRows: Object.fromEntries(sent.map(f=>[f.id,rowFor(f,item,copies,f.printedPages,opts.pageRange)])),
+        ticketRows: Object.fromEntries(sent.map(f=>[f.id,{...rowFor(f,item,copies,f.printedPages,opts.pageRange),printer:sentPrinter || item.printer}])),
         archive: !opts.more && !remaining && (state.settings.removeAfterPrint || state.settings.autoArchive),
       };
       const printedStack = targetStack && recordPrint(targetStack, receipt).stack;
@@ -1183,7 +1183,7 @@ export function MainApp() {
 
   function quickTicket(q) {
     return { id:'quick_'+q.printedAt, title:'快捷打印', delivery:q.delivery, customer:q.customer||'散客',
-      files:(q.items||[]).map((x,i)=>({...x,id:'q_'+i})), printedPrinter:q.items?.at(-1)?.printer,
+      files:(q.items||[]).map((x,i)=>({...x,id:'q_'+i})), sheetPrinters:q.items?.map(x=>x.printer), printedPrinter:q.items?.at(-1)?.printer,
       frozenAmount:q.amount, printedAt:q.printedAt, payment:'unpaid', quickCount:q.count };
   }
 
@@ -1196,7 +1196,8 @@ export function MainApp() {
     const files=jobs.map(({file,item,copies,pages})=>file.ticketRow || file.lastTicket ? file :
       {...file,ticketRow:rowFor(file,item,copies,pages)});
     setTicket({...stack,files,quoteAmount:stack.quoteAmount??jobs.reduce((n,j)=>n+j.amount,0),
-      printedPrinter:stack.printedPrinter||jobs.at(state.settings.labelOrder==='last'?-1:0).item?.printer});
+      sheetPrinters:jobs.map(({file,item})=>file.ticketRow ? file.ticketRow.printer || defaultPrinter?.name : file.lastTicket?.printer ||
+        (file.lastTicket && stack.printedPrinter) || item?.printer || defaultPrinter?.name)});
     setDialog('ticket');
   }
 
@@ -1213,12 +1214,14 @@ export function MainApp() {
     const item=test?{paper:'A4',color:'mono',duplex:'longEdge'}:items.find(i=>i.id===stack.itemId)||items[0];
     const route=labelTarget(settings,stack,printers);
     if(route.error)return notify(route.error,'error');
+    const quote=test?{fee:0}:sheetQuote(settings,original||stack,items,route);
+    if(quote.error)return notify(quote.error,'error');
     const jobId=uid('t_');
     labelLock.current=true;
     setLabelBusy(true);
     try {
       const data=sheetData(stack,item,settings);
-      const fee=test?0:labelFee(settings,original||stack);
+      const {fee}=quote;
       data.fee=fee;
       data.amount=Math.round((data.amount+fee)*100)/100;
       data.printerIndex=settings.printerIndexes?.[route.device]||'';
@@ -1711,7 +1714,7 @@ export function MainApp() {
         onImport={importConfig} onOpenPreferences={openPrinterPreferences} onUpdateSettings={updateSettings} notify={notify}
       />
 
-      <LabelSettings
+      <LabelSettings items={items}
         open={['label','ticket','quickLabel'].includes(dialog)} settings={state.settings} printers={printers}
         target={dialog==='quickLabel'?quickTicket(state.quick):dialog==='ticket'?ticket:null} busy={labelBusy}
         onSubmit={()=>printLabel(dialog==='quickLabel'?quickTicket(state.quick):ticket)}

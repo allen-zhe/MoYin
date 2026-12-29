@@ -42,7 +42,7 @@ export function PrinterManager({raw,config,first,refresh,onClose,onSave}){
       {!d?<div>尚未发现系统打印机，请先在 Windows 添加设备，然后刷新列表。</div>:
       <section className="pm-fields">
         <header><div><strong>{d.name}</strong><small>{p?'驱动参考 · '+capabilitySummary(p):'设备未连接，原设置已保留'}</small></div>
-          <span style={{display:"flex",alignItems:"center",gap:8,flexShrink:0}}>启用<Toggle label="启用打印机" checked={d.enabled} onChange={enabled=>patch({enabled})}/></span></header>
+          <span style={{display:"flex",alignItems:"center",gap:8,flexShrink:0}}>启用<Toggle label="启用打印机" checked={d.enabled} onChange={enabled=>{select(d.name);patch({enabled})}}/></span></header>
         <label>店内名称<input className="pm-alias" maxLength={48} value={d.alias} onChange={e=>patch({alias:e.target.value})} placeholder="例如 前台黑白机"/></label>
         <div>可用纸张 <small>可多选</small><div className="pm-papers">{papers.map(k=>
           <button key={k} aria-pressed={d.papers.includes(k)} onClick={()=>patch({papers:d.papers.includes(k)?d.papers.filter(x=>x!==k):[...d.papers,k],duplexPapers:d.duplexPapers.filter(x=>x!==k)})}>{k==='B5'?'B5 (JIS)':k}</button>)}</div></div>

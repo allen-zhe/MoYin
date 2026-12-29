@@ -47,31 +47,31 @@ export function labelInnerHtml(data, qr) {
   const files = data.files.map((f) => `<div class="lf">${escapeHtml(f)}</div>`).join('');
   return `<div class="label-card">
   <div class="lhead">
-    <div class="llogo">墨</div>
-    <div class="lshop"><b>${escapeHtml(data.shop)}</b><span>取件标签 · ORDER</span></div>
-    <div class="lpaid ${data.paid ? 'ok' : ''}">${data.paid ? '已收款' : '待收款'}</div>
+    <div data-part="llogo" class="llogo">墨</div>
+    <div data-part="lshop" class="lshop"><b>${escapeHtml(data.shop)}</b><span>取件标签 · ORDER</span></div>
+    <div data-part="lpaid" class="lpaid ${data.paid ? 'ok' : ''}">${data.paid ? '已收款' : '待收款'}</div>
   </div>
   <div class="lbody">
     <div class="lleft">
-      <div class="lno">${escapeHtml(data.short)}</div>
-      <div class="lmeta"><span>客户</span><b>${escapeHtml(data.customer)}</b></div>
-      <div class="lmeta"><span>页数</span><b>${data.pages} 页</b></div>
-      <div class="lmeta"><span>时间</span><b>${formatDate(data.printedAt)}</b></div>
-      <div class="lfiles">${files}${data.fileCount > 4 ? `<div class="lf more">等 ${data.fileCount} 个文件</div>` : ''}</div>
+      <div data-part="lno" class="lno">${escapeHtml(data.short)}</div>
+      <div data-part="customer" class="lmeta"><span>客户</span><b>${escapeHtml(data.customer)}</b></div>
+      <div data-part="pages" class="lmeta"><span>页数</span><b>${data.pages} 页</b></div>
+      <div data-part="time" class="lmeta"><span>时间</span><b>${formatDate(data.printedAt)}</b></div>
+      <div data-part="lfiles" class="lfiles">${files}${data.fileCount > 4 ? `<div class="lf more">等 ${data.fileCount} 个文件</div>` : ''}</div>
     </div>
     <div class="lright">
-      <img class="lqr" src="${qr}" alt="二维码">
-      ${data.printerIndex ? `<div class="lprinter">#${escapeHtml(data.printerIndex)}</div>` : ''}
-      <div class="lamount">${money(data.amount)}</div>
+      <img data-part="lqr" class="lqr" src="${qr}" alt="二维码">
+      ${data.printerIndex ? `<div data-part="lprinter" class="lprinter">#${escapeHtml(data.printerIndex)}</div>` : ''}
+      <div data-part="lamount" class="lamount">${money(data.amount)}</div>
     </div>
   </div>
-  <div class="lfoot"><span>${escapeHtml(data.footer)}</span><span>${escapeHtml(data.title)}</span></div>
+  <div class="lfoot"><span data-part="footer">${escapeHtml(data.footer)}</span><span data-part="title">${escapeHtml(data.title)}</span></div>
 </div>`;
 }
 
 export function labelPageHtml(data, qr, settings, position) {
   const paper = String(settings.labelPaper || 'A4').toUpperCase();
-  const dims = paper === 'A3' ? [297, 420] : paper === 'B5' ? [182,257] : paper === 'A5' ? [148, 210] : [Number(settings.labelWidth) || 210, Number(settings.labelHeight) || 297];
+  const dims = paper === 'A3' ? [297, 420] : paper === 'B5' ? [182,257] : paper === 'A5' ? [148, 210] : paper !== 'CUSTOM' ? [210,297] : [Number(settings.labelWidth) || 210, Number(settings.labelHeight) || 297];
   const landscape = settings.labelOrientation === 'landscape';
   const size = landscape ? [dims[1], dims[0]] : dims;
   const scale = Math.max(0.1,Math.min(4, Number(settings.labelScale) || 1));

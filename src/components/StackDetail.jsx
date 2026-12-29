@@ -66,7 +66,7 @@ export function StackDetail({
     const files=jobs.map(j=>({...j.file,ticketRow:rowFor(j.file,j.item,usePlan?j.copies:copies,j.pages,pageRange)}));
     const routeItem=jobs.at(settings.labelOrder==='last'?-1:0).item;
     onPrintLabel({...stack,files,quoteAmount:usePlan?cost:estimate.amount,
-      printedPrinter:routeItem.printer || stack.printedPrinter || printerFor(printers,'')?.name});
+      printedPrinter:routeItem.printer || printerFor(printers,'')?.name});
   }
   // 先选实际设备，再从能在它上面输出的双面档位中取价格。绝不回退到单面单价。
   const ratesFor=p=>items.filter(i=>['shortEdge','longEdge'].includes(i.duplex)&&validateItem({...i,printer:p.name,manualDuplex:true},printers).ok);

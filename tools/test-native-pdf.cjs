@@ -12,7 +12,7 @@ app.disableHardwareAcceleration();
 async function test() {
   const printer = 'Microsoft Print to PDF';
   const win = new BrowserWindow({show:false,webPreferences:{sandbox:true,contextIsolation:true,backgroundThrottling:false}});
-  assert.ok((await win.webContents.getPrintersAsync()).some(p=>p.name===printer));
+  if(!process.argv.includes('--office-only')) assert.ok((await win.webContents.getPrintersAsync()).some(p=>p.name===printer));
   const run = code => win.webContents.executeJavaScript(code);
   const sample = await PDFDocument.create();
   const count = process.argv.includes('--long') ? 20 : 6;
@@ -50,6 +50,21 @@ async function test() {
   assert.equal((await run('prepare({pageRange:"2,'+(count+1)+'",skipBlank:true})')).pages,1);
   assert.equal(await run('job.pdfPages[0].page'),2);
   assert.equal(await run('job.orientations[0]'),true);
+  // 模拟 Office 已转换完成，使用真实 PDF 校验页码、路径和源文件回执。
+  await run(`window.cloudPrint.convertOffice=async()=>({ok:true,pdfPath:${JSON.stringify(input)},size:${file.size},mtime:${file.mtime}});true`);
+  for (const ext of ['docx','pptx','xlsx']) {
+    for (const pdfAsImage of [false,true]) {
+      const result=await run(`(async()=>{
+        const item={printer:'Office test',paper:'A4',scale:'fit'};
+        const source={ext:'${ext}',name:'demo.${ext}',path:'demo.${ext}',size:10,mtime:2};
+        const p=await printing.preparePrint([source],item,{pageRange:'2',pdfAsImage:${pdfAsImage},dpi:72});
+        return [p.files[0].path,p.pdfPages?.[0]||null,!!p.images[0],p.orientations[0]];
+      })()`);
+      assert.deepEqual(result,['demo.'+ext,pdfAsImage?null:{path:input,page:2,size:file.size,mtime:file.mtime},pdfAsImage,true]);
+    }
+  }
+  console.log('Office PDF native and raster routing passed');
+  if(process.argv.includes('--office-only')) { win.destroy(); return; }
   for(const mode of (count===20 ? ['image','native'] : ['native','image'])) {
     const start=Date.now();
     const stats=await run('prepare('+JSON.stringify({pageRange:'1-'+count,pdfAsImage:mode==='image',dpi:300})+')');
