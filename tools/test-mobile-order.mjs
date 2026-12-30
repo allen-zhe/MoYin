@@ -4,8 +4,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { build } from 'esbuild';
 import { ReceiveServer } from '../electron/receiver.js';
-import { createDefaultState } from '../electron/defaults.js';
-import { quoteCart, createOrder } from '../electron/mobileOrder.js';
+import { createDefaultState, normalizeState } from '../electron/defaults.js';
+import { quoteCart, createOrder, mobilePricing } from '../electron/mobileOrder.js';
 import { pendingOrders, enqueue, acknowledge } from '../electron/inbox.js';
 
 const bundle = await build({
@@ -14,6 +14,36 @@ const bundle = await build({
 });
 const { addPhoneOrder, matchesSearch, stackPrintState } = await import('data:text/javascript;base64,' + Buffer.from(bundle.outputFiles[0].text).toString('base64'));
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'moprint-order-'));
+// A private desktop scheme must never replace the explicitly published one.
+{
+  const shop=createDefaultState();
+  const retail=shop.schemes[0];
+  const other={id:'private',name:'internal',items:retail.items.map(i=>({...i,id:'x'+i.id,price:99}))};
+  shop.schemes.push(other);shop.activeSchemeId=other.id;
+  const legacy=normalizeState(shop);
+  assert.equal(legacy.settings.mobilePriceList,false);
+  assert.equal(legacy.settings.mobileAutoQuote,false);
+  const server=new ReceiveServer({getPricing:()=>shop});
+  assert.equal(server.allowQuote(),false);
+  const files=[{id:'test',path:'demo.pdf',name:'demo.pdf',pages:1,requestedPaper:'A4',requestedColor:'mono',requestedDuplex:'simplex'}];
+  const receipt=()=>JSON.stringify({order:createOrder(shop,files,{})});
+  const privateReceipt=receipt();
+  assert.equal(JSON.parse(server.publicReceipt(privateReceipt)).order.total,undefined);
+  shop.settings.mobileSchemeId=retail.id;
+  assert.equal(mobilePricing(shop).scheme.id,retail.id);
+  assert.equal(JSON.parse(server.publicReceipt(privateReceipt)).order.total,undefined);
+  const current=receipt();
+  const order=JSON.parse(current).order;
+  assert.equal(order.total,retail.items[0].price);
+  assert.equal(JSON.parse(server.publicReceipt(current)).order.schemeId,undefined);
+  const st=addPhoneOrder(shop,files,{},order,'stack').stacks[0];
+  assert.equal(st.schemeId,retail.id);
+  assert.equal(st.itemId,order.itemId);
+  shop.settings.mobileSchemeId='removed';
+  assert.equal(server.allowQuote(),false);
+  assert.equal(JSON.parse(server.publicReceipt(current)).order.total,undefined);
+  console.log('Private pricing, old settings, public rate, stack binding and cached receipts passed');
+}
 const state = createDefaultState();
 const incoming = [];
 const receiver = new ReceiveServer({

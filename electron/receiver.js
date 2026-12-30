@@ -8,6 +8,7 @@ const https = require('https');
 const { loadTls, checkDns } = require('./receiveTls');
 const { pipeline } = require('stream/promises');
 const crypto = require('crypto');
+const {mobilePricing} = require('./mobileOrder');
 const Busboy = require('busboy');
 const { lanInterfaces, checkLocal } = require('./receiveNetwork');
 
@@ -176,17 +177,20 @@ function readOrder(files, fields, bindings,areas) {
 }
 
 // 仅下发当前方案的公开计价字段，不传客户资料、成本或打印机配置。
+function pricingKey(state) {
+  const {scheme,list,auto}=mobilePricing(state);
+  return crypto.createHash('sha256').update(JSON.stringify([list,auto,(list||auto)?scheme?.id:null])).digest('hex').slice(0,20);
+}
 function mobilePage(token, bindings, areas=[], state={}, siteKey="local") {
-  const autoQuote = state.settings?.mobileAutoQuote !== false;
-  const scheme = state.schemes?.find(s => s.id === state.activeSchemeId) || state.schemes?.[0];
-  const prices = state.settings?.mobilePriceList === false ? null : (scheme?.items || []).map(item => ({
+  const {scheme,list,auto:autoQuote}=mobilePricing(state);
+  const prices = !list ? null : (scheme?.items || []).map(item => ({
     name:item.name, unit:item.unit || '面', price:Number(item.price)||0, mode:item.priceMode,
     tiers:(item.tiers||[]).map(({qty,price})=>({qty,price})),
     discount:item.amountDiscount?.enabled ? { threshold:item.amountDiscount.threshold, rate:item.amountDiscount.rate } : null,
   }));
   if (!prices) bindings = bindings.map(({price,options,...b})=>({...b,options:options?.map(({price,...o})=>o)}));
   const asset = (name) => fs.readFileSync(path.join(__dirname, 'mobile', name), 'utf8');
-  const config = { siteKey, prices, autoQuote, token, bindings, areas, paperDefault: PAPER_DEFAULT_DUPLEX,
+  const config = { pricingKey:pricingKey(state), siteKey, prices, autoQuote, token, bindings, areas, paperDefault: PAPER_DEFAULT_DUPLEX,
     extensions: [...ALLOWED_EXT], images: [...IMAGE_EXT], maxFiles: MAX_FILES, maxBytes: MAX_BYTES };
   return asset('index.html')
     .replace('/* styles */', () => asset('style.css'))
@@ -205,7 +209,7 @@ class ReceiveServer {
     this.quote = quote || (async () => null);
     this.access = access;
     this.getPricing = getPricing || (()=>({}));
-    this.allowQuote = () => this.getPricing().settings?.mobileAutoQuote !== false;
+    this.allowQuote = () => mobilePricing(this.getPricing()).auto;
     this.getAreas = getAreas || (()=>[]);
     this.getBindings = getBindings || (() => []);
     this.quoteCart = quoteCart || (async () => null);
@@ -393,7 +397,7 @@ class ReceiveServer {
       }
       if (req.browserId) this.access?.touch(req.browserId,req);
       this.recordVisit(req, 'connected');
-      return send(200, JSON.stringify({ ok: true, running: true, time: Date.now() }), 'application/json; charset=utf-8');
+      return send(200, JSON.stringify({ ok: true, running: true, pricingKey:pricingKey(this.getPricing()), time: Date.now() }), 'application/json; charset=utf-8');
     }
     if (req.method === 'POST' && url.pathname === '/api/upload') {
       if (url.searchParams.get('token') !== this.token) {
@@ -415,6 +419,7 @@ class ReceiveServer {
       if (url.searchParams.get('token') !== this.token) {
         return send(403, JSON.stringify({ ok: false, error: '连接码已失效，请重新扫码。' }), 'application/json; charset=utf-8');
       }
+      const before=pricingKey(this.getPricing());
       req.setEncoding('utf8');
       let body = '';
       req.on('data', (chunk) => { body += chunk.toString('utf8'); if (body.length > 512 * 1024) req.destroy(); });
@@ -422,6 +427,7 @@ class ReceiveServer {
         try {
           const payload = JSON.parse(body || '{}');
           const result = await this.quoteCart(payload);
+          if(!this.allowQuote()||before!==pricingKey(this.getPricing())) return send(403,JSON.stringify({ok:false,error:'价格设置已变化，请刷新'}),'application/json');
           send(200, JSON.stringify({ ok: true, ...result }), 'application/json; charset=utf-8');
         } catch (err) {
           send(400, JSON.stringify({ ok: false, error: err.message || '计算失败' }), 'application/json; charset=utf-8');
@@ -434,8 +440,12 @@ class ReceiveServer {
 
   // 重试也按当前设置过滤，柜台收到的订单保留完整金额。
   publicReceipt(receipt) {
-    if (this.allowQuote()) return receipt;
     const {files,file,order} = JSON.parse(receipt);
+    const policy=mobilePricing(this.getPricing());
+    if (policy.auto && (!policy.scheme || order?.schemeId===policy.scheme.id)) {
+      const {schemeId,...visible}=order||{};
+      return JSON.stringify({ok:true,files,file,order:visible,quote:visible});
+    }
     return JSON.stringify({ok:true,files,file,order:{no:order.no,note:order.note}});
   }
 
@@ -480,7 +490,9 @@ class ReceiveServer {
       const contact = readOrder(files, batch.fields, this.getBindings(),publicAreas(this.getAreas));
       const order = await this.quote(files, contact);
       const publicFiles = files.map(({ id, name, pages, role }) => ({ id, name, pages, role }));
-      const receipt = JSON.stringify({ ok: true, files: publicFiles, file: publicFiles[0], order, quote: order });
+      // 未公开时不缓存可向手机重放的金额，避免事后重新开启时泄露。
+      const cachedOrder=this.allowQuote()?order:{no:order.no,note:order.note};
+      const receipt = JSON.stringify({ ok: true, files: publicFiles, file: publicFiles[0], order:cachedOrder });
       if (this.access?.denied(req)) throw Error('Not Found');
       if (req.browserId) contact.browserId = req.browserId;
       await this.onFiles(files, contact, order);

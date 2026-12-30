@@ -161,6 +161,11 @@ async function run() {
     const card='[data-stack-id="s_94012315"] .stack-rate-select';
     await press('设置');await press('打开价格表');
     assert.ok(await js("!document.querySelector('.price-cell').readOnly"));
+    await click('.print-settings-modal .btn-primary');
+    assert.ok(await js("document.querySelector('.confirm-message').innerText.includes('自动报价')"));
+
+    if(await js("!!document.querySelector('.confirm-message')"))await js("document.querySelector('.confirm-message').closest('.modal').querySelector('.modal-close').click()");
+    await delay(120);
     await field('.price-cell','3.5');
     await delay(350);
     assert.equal(await js('saved.schemes[0].items[0].price'),3.5);
@@ -169,6 +174,17 @@ async function run() {
     await entry('新老板密码','987654');await entry('确认老板密码','987654');
     await field('[list=owner-questions]','测试问题');await entry('答案','测试答案');await entry('员工密码（可选）','1234');
     await press('保存');await click('.app-settings-modal .modal-close');
+    await press('设置');await click('.settings-nav button:nth-child(6)');
+    assert.ok(await js("document.querySelector('[aria-label=手机自动报价]').disabled"));
+    await snap('mobile-choice');
+    await field('[aria-label=手机公开方案]','default');await entry('老板密码','5678x');await press('确认');
+    assert.ok(await js("!!document.querySelector('.password-error')"));
+    await entry('老板密码','987654');await press('确认');
+    await click('[aria-label=手机自动报价]');await delay(350);
+    assert.equal(await js('saved.settings.mobileSchemeId'),'default');
+    assert.equal(await js('saved.settings.mobileAutoQuote'),true);
+    assert.equal(await js('saved.settings.mobilePriceList'),false);
+    await click('.app-settings-modal .modal-close');
     await snap('rate-cards');
     assert.ok(await js("document.querySelector('.stack-card-head h3').clientWidth>72"));
     await field(card,'bulk');await entry('员工或老板密码','1234');await press('确认');await delay(400);
@@ -190,6 +206,21 @@ async function run() {
     await field('.detail-head [aria-label=价格方案]','default');await entry('员工或老板密码','1234');await press('确认');
     assert.equal(await js("document.querySelector('.detail-head [aria-label=价格方案]').value"),'default');
     await delay(700);await snap('rates');
+    await js("document.querySelector('.detail-head button:last-child').click()");
+    await delay(300);
+    await press('设置');await press('修改 / 关闭');await entry('原老板密码','5678');
+    await click('.password-gate [type=checkbox]');await press('保存');await click('.app-settings-modal .modal-close');
+    await field(card,'bulk');await delay(400);
+    assert.equal(await js('saved.stacks[0].schemeId'),'bulk');
+    assert.ok(await js("!document.querySelector('.password-gate')"));
+    await press('设置');await press('打开价格表');
+    assert.ok(await js("!!document.querySelector('.password-gate') && !document.querySelector('.price-cell')"));
+    await entry('老板密码','5678');await press('确认');
+    await click('.print-settings-modal .btn-primary');await press('继续新建并关闭报价');await delay(450);
+    assert.equal(await js('saved.schemes.length'),3);
+    assert.equal(await js('saved.settings.mobileAutoQuote'),false);
+    assert.equal(await js('saved.settings.mobilePriceList'),false);
+    assert.equal(await js('saved.settings.mobileSchemeId'),'');
     console.log('Open pricing, custom recovery, employee isolation, owner re-lock, card and detail schemes passed');
     win.destroy();return;
   }

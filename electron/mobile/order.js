@@ -511,6 +511,18 @@ async function checkConnection() {
   const timer = setTimeout(() => control.abort(), 5000);
   try {
     const res = await fetch(api('status'), { signal: control.signal });
+    if (res.ok && !finished && (await res.json()).pricingKey !== config.pricingKey && (config.autoQuote || config.prices)) {
+      // 保留已选文件、份数和取件资料，撤下旧报价，不自动刷新丢失购物车。
+      revision++; clearTimeout(timer); quote=null; config.prices=null; config.autoQuote=false;
+      $('priceList').hidden=true;
+      $('estimateHint').textContent='门店价格设置已更改，本单金额请向柜台确认。';
+      if ($('sheet').open && ['价格表','费用明细'].includes($('sheetTitle').textContent)) $('sheet').close();
+      for (const id of ['binding','bindingOption']) {
+        for (const option of $(id).options) option.text=option.text.split('  +¥')[0];
+      }
+      for (const b of bindings) { delete b.price; for (const o of b.options||[]) delete o.price; }
+      render();
+    }
     label.textContent = res.ok ? '已连接柜台' : '请重新扫码';
     label.classList.toggle('off', !res.ok);
   } catch {

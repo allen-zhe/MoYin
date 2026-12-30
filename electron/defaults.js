@@ -50,6 +50,7 @@ function createDefaultState() {
       receivePort: 18666,
       mobileAccessNotice: false,
       mobileMacBlock: false,
+      mobileSchemeId: '',
       mobilePriceList: true,
       mobileAutoQuote: true,
       receiveTls: { enabled: false, hostname: '', certPath: '', keyPath: '' },
@@ -121,6 +122,11 @@ function normalizeState(input) {
     quick: { ...base.quick, ...(input.quick || {}) },
   };
   state.schemes = Array.isArray(input.schemes) && input.schemes.length ? input.schemes : base.schemes;
+  // 升级旧多价表、删除公开方案时不自行改用另一套价格。
+  if (state.schemes.length>1 && !state.schemes.some(s=>s.id && s.id===state.settings.mobileSchemeId)) {
+    Object.assign(state.settings,{mobileSchemeId:'',mobilePriceList:false,mobileAutoQuote:false});
+  }
+  if(state.schemes.length===1) state.settings.mobileSchemeId='';
   state.customers = Array.isArray(input.customers) ? input.customers.filter((c) => c?.id && typeof c.name === 'string') : [];
   // 保留已分配号码，旧档案从最早建立的开始补号。删除档案不回收号码。
   const seen = new Set();

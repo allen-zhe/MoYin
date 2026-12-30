@@ -66,6 +66,23 @@ async function run() {
   assert.match(await js("document.querySelector('.privacy').textContent"), /HTTP 明文/);
   await snap('01-home');
   const home = wc.getURL();
+  const other={id:'private',name:'Private scheme',items:state.schemes[0].items.map(i=>({...i,id:'other'+i.id,price:88,name:'SECRET_RATE'}))};
+  state.schemes.push(other);state.activeSchemeId=other.id;
+  await js('checkConnection()');
+  assert.ok(await js("!config.autoQuote && $('priceList').hidden"));
+  await win.loadURL(home);
+  assert.ok(await js("!config.autoQuote && config.prices===null && !document.documentElement.innerHTML.includes('SECRET_RATE')"));
+  state.settings.mobileSchemeId=state.schemes[0].id;
+  await win.loadURL(home);
+  assert.ok(await js("config.autoQuote && config.prices.length && !document.documentElement.innerHTML.includes('SECRET_RATE')"));
+  await js("addFiles([new File(['sample'],'报价.pdf')]);showQuote()");
+  assert.ok(await js('quote.total>0 && quote.total<88'));
+  await click('closeSheet');await click('next');
+  await js("$('customerName').value='测试';submit()");
+  const published=orders.pop().order;
+  assert.equal(published.schemeId,state.schemes[0].id);
+  assert.equal(published.total,await js('quote.total'));
+  state.schemes.pop();state.activeSchemeId=state.schemes[0].id;state.settings.mobileSchemeId='';
   for (const list of [false,true]) for (const auto of [false,true]) {
     state.settings.mobilePriceList = list;
     state.settings.mobileAutoQuote = auto;

@@ -12,6 +12,7 @@ export function PasswordGate({open,mode,security,onClose,onUnlock,onSave,allowSk
   const [password,setPassword]=useState('');
   const [confirm,setConfirm]=useState('');
   const [staff,setStaff]=useState('');
+  const [freeSwitch,setFreeSwitch]=useState(security.freeSchemeSwitch===true);
   const [remove,setRemove]=useState(false);
   const [index,setIndex]=useState(0);
   const [question,setQuestion]=useState(questions[0]?.q||'');
@@ -41,7 +42,7 @@ export function PasswordGate({open,mode,security,onClose,onUnlock,onSave,allowSk
         requireValue(await verifyPassword(current,security.credential),'原老板密码不正确');
       }
       if(disable){
-        await onSave({enabled:false,credential:null,questions:[],staff:null,onboardingDone:true});
+        await onSave({enabled:false,freeSchemeSwitch:false,credential:null,questions:[],staff:null,onboardingDone:true});
         onClose();return;
       }
       const replace=reset||!has||!!password||!!confirm;
@@ -64,7 +65,7 @@ export function PasswordGate({open,mode,security,onClose,onUnlock,onSave,allowSk
         }
       }
       if(replace&&employee)requireValue(!await verifyPassword(password,employee),'老板密码不能与员工密码相同');
-      await onSave({enabled:true,credential,questions:nextQuestions,staff:employee,onboardingDone:true});
+      await onSave({enabled:true,freeSchemeSwitch:reset?security.freeSchemeSwitch===true:freeSwitch,credential,questions:nextQuestions,staff:employee,onboardingDone:true});
       if(reset && (mode==='unlock'||mode==='switch'))onUnlock();
       onClose();
     }catch(e){setError(e.message||'保存失败')}finally{setBusy(false)}
@@ -96,8 +97,12 @@ export function PasswordGate({open,mode,security,onClose,onUnlock,onSave,allowSk
           <label>找回问题（可自定义）<input className="control input" style={{width:'100%'}} list="owner-questions" value={question} maxLength={120} placeholder="输入自定义问题，或选择预设" onChange={e=>setQuestion(e.target.value)}/></label>
           <datalist id="owner-questions">{SECURITY_QUESTIONS.map(q=><option key={q} value={q}/>)}</datalist>
           {field('答案',answer,setAnswer,'password',questions.length?'留空保留原问题和答案':'请填写不易猜到的答案')}
-          {!remove&&field('员工密码（可选）',staff,setStaff,'password',security.staff?'留空保留员工密码':'未设置时仅老板可切换')}
-          {security.staff&&<label><input type="checkbox" checked={remove} onChange={e=>setRemove(e.target.checked)}/> 移除员工密码</label>}
+          <label style={{padding:'10px',borderRadius:10,background:'var(--accent-wash)'}}>
+            <input type="checkbox" checked={freeSwitch} onChange={e=>{setFreeSwitch(e.target.checked);setStaff('');setRemove(false)}} /> 允许员工免密切换本单价格方案
+            <small style={{display:'block',marginTop:5}}>仅限选择现有方案。总价表、单价和手机公开价格仍由老板管理。</small>
+          </label>
+          {!freeSwitch&&!remove&&field('员工密码（可选）',staff,setStaff,'password',security.staff?'留空保留员工密码':'未设置时仅老板可切换')}
+          {!freeSwitch&&security.staff&&<label><input type="checkbox" checked={remove} onChange={e=>setRemove(e.target.checked)}/> 移除员工密码</label>}
         </>}
       </>}
       <button hidden type="submit"/>

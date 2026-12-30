@@ -113,7 +113,7 @@ function ReceiveTlsSettings({ config, onApply, receive }) {
   );
 }
 
-export function AppSettings({ open, settings, receive, initialAnchor, priceUnlocked, security, onOpenPrintSettings, onOpenSecurity, onRequireUnlock, onClose, onChange, onPickDir, onPickReceiveDir, onOpenReceive, onOpenLabel, notify }) {
+export function AppSettings({ open, schemes=[], settings, receive, initialAnchor, priceUnlocked, security, onOpenPrintSettings, onOpenSecurity, onRequireUnlock, onClose, onChange, onPickDir, onPickReceiveDir, onOpenReceive, onOpenLabel, notify }) {
   const [officeResult,setOfficeResult] = useState('');
   const [anchor, setAnchor] = useState(initialAnchor || 'price');
   useEffect(() => {
@@ -121,6 +121,10 @@ export function AppSettings({ open, settings, receive, initialAnchor, priceUnloc
   }, [open, initialAnchor]);
   const update = (patch) => onChange?.(patch);
   const securityLocked = !!(security?.enabled && security?.credential?.hash && !priceUnlocked);
+  const multi=schemes.length>1;
+  const mobileScheme=multi?schemes.find(s=>s.id===settings.mobileSchemeId):schemes[0];
+  const needsChoice=multi&&!mobileScheme;
+  const ownerChange=patch=>onRequireUnlock(()=>update(patch));
   const sections = [
     { id: 'price', icon: Tags, label: '打印价格与项目' },
     { id: 'binding', icon: BookOpen, label: '装订与封面' },
@@ -163,7 +167,7 @@ export function AppSettings({ open, settings, receive, initialAnchor, priceUnloc
               <Row
                 label="老板与员工密码"
                 hint={security?.enabled && security?.credential
-                  ? (security.staff?'员工可凭密码切换本单方案，老板管理总价表':'仅老板可修改总价表和切换本单方案')
+                  ? security.freeSchemeSwitch?'员工免密切换本单方案，老板管理总价表':(security.staff?'员工可凭密码切换本单方案，老板管理总价表':'仅老板可修改总价表和切换本单方案')
                   : '未开启：任何人都能改价格'}
               >
                 <Button variant="ghost" size="sm" onClick={onOpenSecurity}>
@@ -251,11 +255,22 @@ export function AppSettings({ open, settings, receive, initialAnchor, priceUnloc
               <Row label="启用手机传输" hint="支持同一 Wi-Fi 或电脑连接手机热点">
                 <Toggle checked={settings.receiveEnabled} onChange={(v) => update({ receiveEnabled: v })} label="启用手机传输" />
               </Row>
-              <Row label="显示手机价格表" hint="顾客无需选文件即可查看当前方案和装订价格。修改后刷新手机页生效。">
-                <Toggle checked={settings.mobilePriceList !== false} onChange={(v) => update({ mobilePriceList: v })} label="显示手机价格表" />
+              {multi&&<div className="mobile-rate-choice">
+                <b>{needsChoice?'多套价格方案 · 手机价格已关闭':'手机仅使用「'+mobileScheme.name+'」'}</b>
+                <p>{needsChoice?'为避免公开其他客户的价格，请先选择一套手机公开方案，再按需开启下方功能。扫码下单不受影响。':'切换工作台或堆叠方案不影响手机价格。更换公开方案后，需要重新开启下方功能。'}</p>
+                <Select aria-label="手机公开方案" value={mobileScheme?.id||''} onChange={e=>{
+                  const mobileSchemeId=e.target.value;
+                  ownerChange({mobileSchemeId,mobilePriceList:false,mobileAutoQuote:false});
+                }}>
+                  <option value="">不公开价格 · 仅下单</option>
+                  {schemes.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}
+                </Select>
+              </div>}
+              <Row label="显示手机价格表" hint={needsChoice?'选择上方公开方案后即可开启':'顾客无需选文件即可查看价格表和装订价格。修改后刷新手机页生效。'}>
+                <Toggle disabled={needsChoice} checked={!needsChoice && settings.mobilePriceList !== false} onChange={(v) => ownerChange({ mobilePriceList: v })} label="显示手机价格表" />
               </Row>
               <Row label="手机自动报价" hint="选择文档后临时传至柜台读取页数，自动显示预估费用。关闭不影响柜台计价。">
-                <Toggle checked={settings.mobileAutoQuote !== false} onChange={(v) => update({ mobileAutoQuote: v })} label="手机自动报价" />
+                <Toggle disabled={needsChoice} checked={!needsChoice && settings.mobileAutoQuote !== false} onChange={(v) => ownerChange({ mobileAutoQuote: v })} label="手机自动报价" />
               </Row>
               <Row label="显示访问识别提示" hint="在手机下单页告知顾客浏览器识别及局域网信息的用途。刷新手机页生效。">
                 <Toggle checked={settings.mobileAccessNotice===true} onChange={v=>update({mobileAccessNotice:v})} label="显示访问识别提示" />

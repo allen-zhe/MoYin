@@ -687,7 +687,7 @@ export function MainApp() {
         notify('本单已切换至「'+target.name+'」');
       }catch(e){notify(e.message,'warn')}
     };
-    if(!securityHasPassword) return apply();
+    if(!securityHasPassword||security.freeSchemeSwitch===true) return apply();
     pendingActionRef.current=apply;
     setGate({mode:'switch'});
   }
@@ -922,12 +922,24 @@ export function MainApp() {
     setState((prev) => prev ? ({ ...prev, schemes: prev.schemes.map((s) => s.id === prev.activeSchemeId ? { ...s, name } : s) }) : prev);
   }
 
+  // 原子更新方案及手机权限，避免新建方案短暂出现在手机端。
+  const phoneOff = {mobileSchemeId:'',mobileAutoQuote:false,mobilePriceList:false};
+  function warnMobilePrices(onConfirm,action){
+    setConfirmState({
+      title:'将关闭手机价格表和自动报价',
+      message:'门店将有多套价格方案。继续后，无论原来的开关是否开启，手机价格表和自动报价都会关闭。扫码下单、文件上传和柜台计价不受影响。可在「设置 → 手机传输」指定一套公开方案后重新开启。',
+      confirmText:'继续'+action+'并关闭报价',onConfirm
+    });
+  }
   function newScheme() {
+    warnMobilePrices(createScheme,'新建');
+  }
+  function createScheme() {
     setState((prev) => {
       if (!prev) return prev;
       const current = prev.schemes.find((s) => s.id === prev.activeSchemeId);
       const scheme = { id: uid('sc_'), name: `${current?.name || '默认'} ${prev.schemes.length + 1}`, items: (current?.items || []).map((i) => ({ ...i, id: uid('p_') })) };
-      return { ...prev, schemes: [...prev.schemes, scheme], activeSchemeId: scheme.id, slots: scheme.items.slice(0, 12).map((i) => i.id) };
+      return { ...prev, settings:{...prev.settings,...phoneOff}, schemes: [...prev.schemes, scheme], activeSchemeId: scheme.id, slots: scheme.items.slice(0, 12).map((i) => i.id) };
     });
     notify('已新建价格方案');
   }
@@ -937,7 +949,8 @@ export function MainApp() {
     setState((prev) => {
       if (!prev || prev.schemes.length <= 1) return prev;
       const rest = prev.schemes.filter((s) => s.id !== prev.activeSchemeId);
-      return { ...prev, schemes: rest, activeSchemeId: rest[0].id, slots: rest[0].items.slice(0, 12).map((i) => i.id) };
+      const reset=prev.settings.mobileSchemeId===prev.activeSchemeId;
+      return { ...prev, settings:reset?{...prev.settings,...phoneOff}:prev.settings, schemes: rest, activeSchemeId: rest[0].id, slots: rest[0].items.slice(0, 12).map((i) => i.id) };
     });
   }
 
@@ -954,9 +967,14 @@ export function MainApp() {
     const schemes = Array.isArray(data.schemes) && data.schemes.length ? data.schemes : data.scheme ? [data.scheme] : null;
     if (!schemes) throw new Error('配置中没有价格方案');
     if(state.stacks.some(s=>!s.archived && !schemes.some(x=>x.id===schemeFor(s)?.id)))throw Error('导入会移除工作台在用方案，请先归档相关订单');
+    if (new Set(schemes.map(s=>s.id)).size!==schemes.length||schemes.some(s=>!s.id||!s.items?.length))throw Error('方案编号重复或没有可用档位');
     const active = schemes[0];
-    setState((prev) => prev ? ({ ...prev, schemes, activeSchemeId: active.id, slots: (data.slots || active.items.slice(0, 12).map((i) => i.id)).slice(0, 12) }) : prev);
+    const commit=()=>{
+    setState((prev) => prev ? ({ ...prev, settings:schemes.length>1||prev.schemes.length>1?{...prev.settings,...phoneOff}:prev.settings, schemes, activeSchemeId: active.id, slots: (data.slots || active.items.slice(0, 12).map((i) => i.id)).slice(0, 12) }) : prev);
     notify('打印配置已导入');
+    };
+    if(schemes.length>1)return warnMobilePrices(commit,'导入');
+    commit();
   }
 
   // 全部规格通过后才开始出纸。串行提交，某一文件失败后停止，已成功的回执照常保留。
@@ -1782,7 +1800,7 @@ export function MainApp() {
           setState(prev=>saveDevices(prev,rawPrinters,config,match));
         }}/>}
       <AppSettings
-        open={dialog === 'settings'} settings={state.settings} receive={receive}
+        open={dialog === 'settings'} schemes={state.schemes} settings={state.settings} receive={receive}
         initialAnchor={settingsAnchor || 'price'}
         priceUnlocked={priceUnlocked} security={security}
         onOpenSecurity={() => setGate({ mode: 'manage' })}

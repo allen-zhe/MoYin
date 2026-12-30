@@ -51,9 +51,18 @@ function schemeItemFor(list, paper, color, duplex) {
     || items[0];
 }
 
+// 手机只认商家指定的公开方案。未公开时仍用柜台方案计算内部订单。
+function mobilePricing(state) {
+  const {schemes=[],settings={}}=state;
+  const chosen=schemes.length>1 ? schemes.find(s=>s.id && s.id===settings.mobileSchemeId) : schemes[0];
+  const allowed=schemes.length<=1 || !!chosen;
+  return {scheme:chosen, list:allowed && settings.mobilePriceList!==false,
+    auto:allowed && settings.mobileAutoQuote!==false};
+}
+
 // 单一文件报价：页数 + 规格 → 金额（含阶梯价与满额折扣）
 function quoteOneFile(state, pages, spec) {
-  const scheme = (state.schemes || []).find((s) => s.id === state.activeSchemeId) || (state.schemes || [])[0];
+  const scheme = mobilePricing(state).scheme || (state.schemes || []).find((s) => s.id === state.activeSchemeId) || (state.schemes || [])[0];
   const item = schemeItemFor(scheme?.items, spec.paper, spec.color, spec.duplex);
   const unit = item?.unit || '面';
   // 手机逐文件报价，每个非空文件是一份，份数由 quoteCart 统一乘入。
@@ -124,6 +133,7 @@ function createOrder(state, files, contact) {
     item.name = file.name;
   });
   return {
+    schemeId:mobilePricing(state).scheme?.id||state.activeSchemeId,
     ...cart, no: 'M' + crypto.randomBytes(4).toString('hex').toUpperCase(),
     amount: cart.total, note: contact.note || '', createdAt: Date.now(),
     copies: contact.copies, collate: contact.collate, itemId: cart.items[0]?.itemId || '',
@@ -131,4 +141,4 @@ function createOrder(state, files, contact) {
   };
 }
 
-module.exports = { quoteCart, createOrder };
+module.exports = { mobilePricing, quoteCart, createOrder };
