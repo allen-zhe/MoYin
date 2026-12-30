@@ -30,7 +30,8 @@ const csc = cscCandidates.find((p) => fs.existsSync(p));
 const jobs = [
   { source: 'PrintPrefs.cs', out: 'MoPrint.PrintPrefs.exe', target: 'winexe', refs: ['System.Windows.Forms.dll'] },
   { source: 'PrintCaps.cs', out: 'MoPrint.PrintCaps.exe', target: 'exe', refs: ['System.Drawing.dll', 'System.Web.Extensions.dll'] },
-  { source: 'PrintJob.cs', out: 'MoPrint.PrintJob.exe', target: 'exe', refs: ['System.Drawing.dll', 'System.Web.Extensions.dll'] },
+  { source: 'PrintJob.cs', out: 'MoPrint.PrintJob.exe', target: 'exe', refs: ['Microsoft.CSharp.dll','System.Drawing.dll', 'System.Web.Extensions.dll'] },
+  { source: 'OfficeConv.cs', out: 'MoPrint.OfficeConv32.exe', platform: 'x86', target: 'exe', refs: ['Microsoft.CSharp.dll'] },
   { source: 'OfficeConv.cs', out: 'MoPrint.OfficeConv.exe', target: 'exe', refs: ['Microsoft.CSharp.dll'] },
 ];
 
@@ -50,11 +51,13 @@ for (const job of jobs) {
   const args = [
     '/nologo',
     `/target:${job.target}`,
-    '/platform:x64',
+    '/platform:' + (job.platform || 'x64'),
+    ...(job.source === 'PrintJob.cs' ? ['/main:PrintJob'] : []),
     '/optimize+',
     ...job.refs.map((r) => `/reference:${r}`),
     `/out:${out}`,
     source,
+    ...(job.source === "PrintJob.cs" ? [path.join(root,"build","OfficeConv.cs")] : []),
   ];
   const result = spawnSync(csc, args, { stdio: 'inherit', windowsHide: true });
   if (result.error) {

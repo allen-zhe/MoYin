@@ -114,6 +114,7 @@ function ReceiveTlsSettings({ config, onApply, receive }) {
 }
 
 export function AppSettings({ open, settings, receive, initialAnchor, priceUnlocked, security, onOpenPrintSettings, onOpenSecurity, onRequireUnlock, onClose, onChange, onPickDir, onPickReceiveDir, onOpenReceive, onOpenLabel, notify }) {
+  const [officeResult,setOfficeResult] = useState('');
   const [anchor, setAnchor] = useState(initialAnchor || 'price');
   useEffect(() => {
     if (open) setAnchor(initialAnchor || 'price');
@@ -233,6 +234,13 @@ export function AppSettings({ open, settings, receive, initialAnchor, priceUnloc
                   <option value="office">仅 Microsoft Office</option>
                   <option value="wps">仅 WPS</option>
                 </Select>
+              </Row>
+              <Row label="Office 转换诊断" hint={officeResult||'检查墨印组件和本机 Office / WPS 注册情况，不打开文档。'}>
+                <Button size="sm" disabled={officeResult==='检测中…'} onClick={async()=>{
+                  setOfficeResult('检测中…');
+                  try { setOfficeResult(await window.cloudPrint.checkOffice()); }
+                  catch { setOfficeResult('检测失败，请重启墨印后重试。'); }
+                }}>检测组件</Button>
               </Row>
             </>
           ) : null}

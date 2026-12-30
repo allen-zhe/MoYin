@@ -1,6 +1,6 @@
 {
   "name": "moprint",
-  "version": "1.5.20",
+  "version": "1.5.21",
   "private": true,
   "description": "墨印 MoPrint - 免费开源的本地打印工作台",
   "author": "allen-zhe",
@@ -9,9 +9,9 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "start": "npm run build && electron .",
+    "start": "npm run build && npm run csharp && electron .",
     "dist": "npm run build && node tools/build-prefs.js && electron-builder --win --dir && node tools/stamp.js && node tools/build-installer-ui.js && electron-builder --win nsis portable --prepackaged release/win-unpacked --publish never",
-    "dist:dir": "npm run build && electron-builder --win --dir",
+    "dist:dir": "npm run build && npm run csharp && electron-builder --win --dir",
     "csharp": "node tools/build-prefs.js"
   },
   "dependencies": {
@@ -38,6 +38,7 @@
     "productName": "墨印",
     "copyright": "Copyright © 2026 allen-zhe. AGPL-3.0-or-later.",
     "asar": true,
+    "afterPack": "tools/check-office.cjs",
     "directories": {
       "output": "release"
     },
@@ -90,6 +91,10 @@
       {
         "from": "build/MoPrint.OfficeConv.exe",
         "to": "office-conv.exe"
+      },
+      {
+        "from": "build/MoPrint.OfficeConv32.exe",
+        "to": "office-conv32.exe"
       }
     ],
     "win": {

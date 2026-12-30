@@ -115,6 +115,9 @@ internal static class PrintJob
     [STAThread]
     private static int Main(string[] args)
     {
+        // 备用转换入口不读取打印配置、不初始化打印机或 PDFium。
+        if (args.Length > 0 && args[0] == "--office")
+            return OfficeConv.Run(new List<string>(args).GetRange(1, args.Length - 1).ToArray());
         if (args.Length < 1 || !File.Exists(args[0]))
         {
             Console.Error.WriteLine("缺少打印任务配置。");

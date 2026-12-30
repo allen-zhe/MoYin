@@ -41,9 +41,9 @@ export function FileThumb({ file, width = 320, className = '', fit = 'contain' }
     );
   }
 
-  const Icon = failed ? FileWarning : ext === 'pdf' ? FileText : isImage(file) ? ImageIcon : FileText;
+  const Icon = failed || file.convertError ? FileWarning : ext === 'pdf' ? FileText : isImage(file) ? ImageIcon : FileText;
   return (
-    <div className={`file-thumb file-thumb-placeholder ${className}`}>
+    <div title={file.convertError || undefined} className={`file-thumb file-thumb-placeholder ${className}`}>
       <Icon size={34} strokeWidth={1.4} />
       <span>{fileExtLabel(file)}</span>
     </div>

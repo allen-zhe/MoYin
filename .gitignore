@@ -14,6 +14,7 @@ build/MoPrint.PrintJob.exe
 .idea/
 .vscode/
 build/MoPrint.OfficeConv.exe
+build/MoPrint.OfficeConv32.exe
 build/MoPrint.InstallerUI.exe
 build/InstallerUiBuildInfo.cs
 *.pem

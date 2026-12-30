@@ -86,12 +86,9 @@ export async function renderFilePages(file, item, { dpi = 300, range = '', onPro
     return renderPdfPages(file.path, { revision: fileRevision(file), dpi, range, onPage: (n, total) => onProgress?.(n, total) });
   }
   if (isOffice(file)) {
-    let pdfPath = file.convertedPdf;
-    if (!pdfPath) {
-      const res = await window.cloudPrint.convertOffice(file.path);
-      if (!res?.ok) throw new Error(res?.error || 'Office 文档转换失败');
-      pdfPath = res.pdfPath;
-    }
+    const res = await window.cloudPrint.convertOffice(file.path);
+    if (!res?.ok || !res.pdfPath) throw new Error(res?.error || 'Office 文档转换失败');
+    const pdfPath = res.pdfPath;
     return renderPdfPages(pdfPath, { revision: fileRevision(file), dpi, range, onPage: (n, total) => onProgress?.(n, total) });
   }
   if (ext === 'txt') {

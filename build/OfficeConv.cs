@@ -7,8 +7,28 @@ internal static class OfficeConv
     // 单引擎转换：每次进程只尝试一个 COM 引擎，避免 Office/WPS 实例互相污染。
     // 引擎：office（Word/Excel/PowerPoint）或 wps（KWPS/KET/KWPP）。
     [STAThread]
-    private static int Main(string[] args)
+    private static int Main(string[] args) { return Run(args); }
+
+    internal static int Run(string[] args)
     {
+        Console.OutputEncoding = new System.Text.UTF8Encoding(false);
+        if (args.Length == 1 && args[0] == "--check")
+        {
+            Console.WriteLine("MoPrint.OfficeConv/1 " + (IntPtr.Size * 8));
+            return 0;
+        }
+        if (args.Length == 1 && args[0] == "--probe")
+        {
+            // 只检查 COM 注册，不创建应用实例，不打开用户文档。
+            string[] ids = { "Word", "Excel", "PowerPoint", "KWPS", "KET", "KWPP" };
+            Console.Write("OfficeConv:");
+            foreach (string id in ids)
+            {
+                try { if (Type.GetTypeFromProgID(id + ".Application") != null) Console.Write(id + " "); }
+                catch { }
+            }
+            return 0;
+        }
         if (args.Length < 3)
         {
             Console.Error.WriteLine("用法: MoPrint.OfficeConv.exe <输入文件> <输出pdf> <office|wps>");
@@ -57,11 +77,11 @@ internal static class OfficeConv
         }
         catch (Exception ex)
         {
-            error = ex.GetType().Name + ": " + ex.Message;
+            error = "0x" + ex.HResult.ToString("X8") + " " + ex.Message;
         }
 
         // Office/WPS 常在写完 PDF 后清理 COM 时抛异常；以文件为准。
-        if (WaitFor(output, 8000))
+        if (WaitFor(output, error == null ? 8000 : 500))
         {
             Console.WriteLine("{\"ok\":true,\"engine\":\"" + engine + "\"}");
             return 0;
@@ -74,6 +94,8 @@ internal static class OfficeConv
     {
         dynamic app = null;
         dynamic doc = null;
+        bool canQuit = true;
+        object security = null;
         try
         {
             string progId;
@@ -83,8 +105,12 @@ internal static class OfficeConv
                 progId = kind == "word" ? "Word.Application" : kind == "excel" ? "Excel.Application" : "PowerPoint.Application";
 
             Type type = Type.GetTypeFromProgID(progId);
-            if (type == null) throw new InvalidOperationException("未安装 " + progId);
+            if (type == null) throw new COMException("未注册 " + progId, unchecked((int)0x80040154));
             app = Activator.CreateInstance(type);
+            // PowerPoint 可能复用用户已有窗口，避免关闭其他演示文稿。
+            if (kind == "ppt") canQuit = app.Presentations.Count == 0;
+            try { security = app.AutomationSecurity; app.AutomationSecurity = 3; }
+            catch { if (engine == "office") throw; }
 
             if (kind == "word")
             {
@@ -110,7 +136,8 @@ internal static class OfficeConv
         finally
         {
             try { if (doc != null) doc.Close(0); } catch { try { if (doc != null) doc.Close(); } catch { } }
-            try { if (app != null) app.Quit(); } catch { }
+            try { if (security != null) app.AutomationSecurity = security; } catch { }
+            try { if (app != null && canQuit && (kind != "ppt" || app.Presentations.Count == 0)) app.Quit(); } catch { }
             Release(doc);
             Release(app);
         }

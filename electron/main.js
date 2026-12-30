@@ -381,7 +381,7 @@ async function statFile(filePath) {
       const converted = await prepareOfficeFile(filePath, officeEngineSetting());
       info.convertedPdf = converted.pdfPath;
       info.pages = converted.pages || null;
-      info.officeEngine = 'auto';
+      info.officeEngine = officeEngineSetting();
     } catch (err) {
       info.convertError = normalizeError(err);
       info.pages = null;
@@ -609,6 +609,7 @@ function registerIpc() {
     try { return (await fs.promises.stat(filePath)).isFile(); } catch { return false; }
   });
 
+  ipcMain.handle('office:check', () => require('./office').checkOffice());
   ipcMain.handle('office:convert', async (_e, filePath) => {
     try {
       const pdfPath = await convertOffice(filePath, officeEngineSetting());
