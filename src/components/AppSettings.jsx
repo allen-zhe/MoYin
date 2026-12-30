@@ -120,7 +120,7 @@ export function AppSettings({ open, settings, receive, initialAnchor, priceUnloc
     if (open) setAnchor(initialAnchor || 'price');
   }, [open, initialAnchor]);
   const update = (patch) => onChange?.(patch);
-  const securityLocked = !!(security?.enabled && security?.credential && !priceUnlocked);
+  const securityLocked = !!(security?.enabled && security?.credential?.hash && !priceUnlocked);
   const sections = [
     { id: 'price', icon: Tags, label: '打印价格与项目' },
     { id: 'binding', icon: BookOpen, label: '装订与封面' },
@@ -161,9 +161,9 @@ export function AppSettings({ open, settings, receive, initialAnchor, priceUnloc
                 </Button>
               </Row>
               <Row
-                label="价格修改密码"
+                label="老板与员工密码"
                 hint={security?.enabled && security?.credential
-                  ? '已开启：修改单价/阶梯/装订需要密码'
+                  ? (security.staff?'员工可凭密码切换本单方案，老板管理总价表':'仅老板可修改总价表和切换本单方案')
                   : '未开启：任何人都能改价格'}
               >
                 <Button variant="ghost" size="sm" onClick={onOpenSecurity}>
@@ -415,7 +415,7 @@ export function AppSettings({ open, settings, receive, initialAnchor, priceUnloc
               ) : null}
               <Row label="运行平台"><b>Windows · Electron</b></Row>
               <Row label="项目主页"><button type="button" className="link-inline" onClick={() => window.cloudPrint.openExternal(GITHUB_URL)}>{GITHUB_URL.replace('https://', '')} <ExternalLink size={12} /></button></Row>
-              <Row label="问题反馈"><button type="button" className="link-inline" onClick={() => window.cloudPrint.openExternal(GITHUB_ISSUES_URL)}><Github size={13} /> 打开 GitHub Issue</button></Row>
+              <Row label="问题反馈" hint={'当前版本 · 墨印 v'+APP_VERSION}><button type="button" className="link-inline" onClick={() => window.cloudPrint.openExternal(GITHUB_ISSUES_URL)}><Github size={13} /> 打开 GitHub Issue</button></Row>
               <Row label="取件标签" hint="设置纸质取件凭条，扫码上传请使用手机传输"><Button variant="ghost" size="sm" onClick={onOpenLabel}>设置取件标签</Button></Row>
               <Row label="数据目录"><code>%APPDATA%\moprint</code></Row>
               <p className="about-note">本项目完全免费，不包含广告、会员付费或远程账号绑定。打印机能力由 Windows 系统打印驱动提供；安装版会检查打印后台服务并创建用户数据目录。</p>

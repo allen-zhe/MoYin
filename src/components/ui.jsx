@@ -1,3 +1,4 @@
+import { APP_VERSION } from '../lib/constants.js';
 import { useEffect, useRef } from 'react';
 import { X } from 'lucide-react';
 
@@ -47,7 +48,7 @@ export function Modal({ open, title, subtitle, onClose, children, footer, size =
   useEffect(() => {
     if (!open) return undefined;
     const onKey = (e) => {
-      if (e.key === 'Escape') onClose?.();
+      if (e.key === 'Escape' && Array.from(document.querySelectorAll('.overlay .modal')).at(-1)===panelRef.current) onClose?.();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -135,6 +136,7 @@ export function ToastStack({ toasts, onDismiss }) {
       {toasts.map((t) => (
         <div key={t.id} className={`toast toast-${t.type || 'info'}`}>
           <span className="toast-dot" />
+          {['warn','error'].includes(t.type)&&<strong className="error-version">墨印 v{APP_VERSION}</strong>}
           <span className="toast-text">{t.message}</span>
           <button type="button" aria-label="关闭提示" onClick={() => onDismiss(t.id)}>
             <X size={14} />

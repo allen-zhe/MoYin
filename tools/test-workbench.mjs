@@ -158,3 +158,26 @@ assert.equal((await createErpAdapter({erpEnabled:true,erpEndpoint:'http://exampl
 assert.equal(calls.length,2);
 delete globalThis.window;
 console.log('Range, contact privacy, and ERP mock integration passed');
+
+const priceBundle = await build({entryPoints:['src/lib/stackScheme.js'],platform:'node',format:'esm',bundle:true,write:false});
+const {repriceStack,schemeLocked,stackScheme}=await import('data:text/javascript;base64,'+Buffer.from(priceBundle.outputFiles[0].contents).toString('base64'));
+{
+  const standard={id:'a',items:[{id:'1',name:'黑白',paper:'A4',color:'mono',duplex:'simplex',price:1},
+    {id:'2',name:'彩色',paper:'A3',color:'color',duplex:'longEdge',price:4}]};
+  const bulk={id:'b',items:standard.items.slice().reverse().map(i=>({...i,id:'b'+i.id,price:i.price/2}))};
+  const model={activeSchemeId:'a',schemes:[standard,bulk]};
+  const source={itemId:'1',files:[{name:'a'},{configId:'2'},{requestedPaper:'A3',requestedColor:'color',requestedDuplex:'longEdge'}],quoteAmount:18};
+  const next=repriceStack(source,standard,bulk);
+  assert.equal(next.itemId,'b1');
+  assert.equal(next.files[1].configId,'b2');
+  assert.equal(next.quoteAmount,null);
+  assert.equal(stackScheme(model,next),bulk);
+  assert.equal(stackScheme(model,source),standard);
+  assert.equal(source.files[1].configId,'2');
+  assert.throws(()=>repriceStack(source,standard,{items:[bulk.items[1]]}));
+  for(const flag of ['printedAt','labelCharged','labelIssued','archived','frozenAmount']){
+    assert.ok(schemeLocked({...source,[flag]:1}));
+    assert.throws(()=>repriceStack({...source,[flag]:1},standard,bulk));
+  }
+  console.log('Independent stack rates, reordered file mappings, missing specs and issued-order locks passed');
+}

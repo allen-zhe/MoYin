@@ -19,7 +19,7 @@ export function addPhoneOrder(state, files, contact, order, id = uid('s_')) {
     delivery:contact?.delivery?forOrder({...contact.delivery,phone:contact.phone,note:order?.note??contact.note}):undefined,
     folder: String(fresh[0].path || '').replace(/[\\/][^\\/]+$/, ''), files: fresh, source: 'receive',
     manual: false, createdAt: now, updatedAt: now, archived: false, payment: 'none',
-    itemId: order?.itemId || scheme?.items?.[0]?.id || '',
+    schemeId:scheme?.id, itemId: order?.itemId || scheme?.items?.[0]?.id || '',
     requestedPaper: order?.paper || contact?.paper || '', requestedColor: order?.color || contact?.color || '',
     receiveOrder: order || null, quoteAmount: order?.amount ?? null,
   };

@@ -1,3 +1,5 @@
+import {APP_VERSION} from './lib/constants.js';
+import {stackScheme,schemeLocked,repriceStack} from './lib/stackScheme.js';
 import { matchesDelivery } from './lib/delivery.js';
 import { storePrinters, saveDevices, resolveDevices } from './lib/devices.js';
 import { PrinterManager } from './components/PrinterManager.jsx';
@@ -129,7 +131,7 @@ export function MainApp() {
     const timer = setTimeout(() => {
       setToasts((prev) => prev.filter((t) => t.id !== id));
       toastTimers.current.delete(id);
-    }, type === 'error' ? 5200 : 3200);
+    }, type === 'error' ? 12000 : 3200);
     toastTimers.current.set(id, timer);
   }, []);
 
@@ -144,6 +146,7 @@ export function MainApp() {
         const data = await window.cloudPrint.init();
         if (!alive) return;
         initialSetup.current=!data.state.settings.security?.onboardingDone && !data.state.settings.printerList;
+        data.state.stacks=data.state.stacks.map(s=>s.schemeId?s:{...s,schemeId:stackScheme(data.state,s)?.id});
         setState(data.state);
         setBoot({ loading: false, error: '', version: data.version, simulate: !!data.simulate, paths: data.paths });
         setPrinters(withVirtualPrinter(data.printers || []));
@@ -350,7 +353,7 @@ export function MainApp() {
       const tag = String(e.target?.tagName || '').toLowerCase();
       if (['input', 'textarea', 'select'].includes(tag) || e.target?.isContentEditable) return;
       if (e.key === 'Escape') {
-        if (customerPrompt || confirmState || submitting.current || document.querySelector('.manual-dialog')) return;
+        if (gate || customerPrompt || confirmState || submitting.current || document.querySelector('.manual-dialog')) return;
         if (ctx) setCtx(null);
         else if (imposition) return;
         else if (detailId) setDetailId(null);
@@ -407,7 +410,7 @@ export function MainApp() {
   const detailStack = useMemo(() => state?.stacks?.find((s) => s.id === detailId) || null, [state?.stacks, detailId]);
   const defaultPrinter = printers.find((p) => p.isDefault) || (!listConfig ? printers[0] : null);
 
-  const openPrinterPreferences = useCallback(async (name, target = null) => {
+  const openPrinterPreferences = useCallback(async (name, target = null, schemeId=null) => {
     if (name === VIRTUAL_PDF_NAME) return notify('PDF 检查机是应用内虚拟输出，不需要驱动首选项。', 'info');
     if(name && listConfig&&!printers.some(p=>p.name===name))return notify('此设备未启用或已断开','warn');
     if(!name && listConfig){name=defaultPrinter?.isDefault?defaultPrinter.name:'';if(!name)return notify('门店默认打印机不可用','warn')}
@@ -429,7 +432,7 @@ export function MainApp() {
         ...(res.paper ? { paper: res.paper } : {}),
         ...(res.duplex ? { duplex: res.duplex } : {}),
         ...(res.color ? { color: res.color } : {}),
-      });
+      },schemeId||stateRef.current.activeSchemeId);
       notify('已记住这台打印机的首选项，打印时会按这里的设置出纸', 'success');
     }
   }, [notify,listConfig,defaultPrinter,printers]);
@@ -586,6 +589,7 @@ export function MainApp() {
         updatedAt: now,
         archived: false,
         payment: 'none',
+        schemeId: product?.schemeId || prev.activeSchemeId,
         itemId: product?.itemId || items[0]?.id || '',
       };
       return {
@@ -630,7 +634,7 @@ export function MainApp() {
         id, title: availableTitle(prev.stacks, '自动整理 1'), customer: '散客',
         folder: dirname(added[0].path), files: added, source, manual: false,
         createdAt: now, updatedAt: now, watchAddedAt: now, archived: false, payment: 'none',
-        itemId: prev.schemes.find((s) => s.id === prev.activeSchemeId)?.items?.[0]?.id || '',
+        schemeId:prev.activeSchemeId, itemId: prev.schemes.find((s) => s.id === prev.activeSchemeId)?.items?.[0]?.id || '',
       };
       return { ...prev, stacks: [stack, ...prev.stacks] };
     }));
@@ -653,7 +657,7 @@ export function MainApp() {
       const stack = {
         id, title: availableTitle(prev.stacks, name), customer: '散客', folder: res.path, files: [],
         source: 'manual', manual: true, createdAt: now, updatedAt: now,
-        archived: false, payment: 'none', itemId: items[0]?.id || '',
+        archived: false, payment: 'none', schemeId:state.activeSchemeId, itemId: items[0]?.id || '',
       };
       return { ...prev, stacks: [stack, ...prev.stacks] };
     });
@@ -666,6 +670,31 @@ export function MainApp() {
   const security = state?.settings?.security || {};
   const securityHasPassword = !!(security.enabled && security.credential?.hash);
   const priceLocked = securityHasPassword && !priceUnlocked;
+  useEffect(()=>{ if(!['settings','print'].includes(dialog)) setPriceUnlocked(false); },[dialog]);
+  const schemeFor = stack=>stackScheme(state,stack);
+  const ratesFor = stack=>schemeFor(stack)?.items||[];
+  const rateFor = stack=>ratesFor(stack).find(i=>i.id===stack?.itemId)||ratesFor(stack)[0];
+  function chooseScheme(stack,id,selected){
+    const apply=()=>{
+      const live=stateRef.current;
+      const current=live.stacks.find(s=>s.id===stack.id);
+      if(!current||printing||submitting.current||labelLock.current)return notify('订单忙碌或已移除','warn');
+      try{
+        const target=live.schemes.find(s=>s.id===id);
+        const next=repriceStack(current,stackScheme(live,current),target,selected);
+        historyRef.current={undo:[],redo:[]};
+        setState(prev=>({...prev,stacks:prev.stacks.map(s=>s===current?next:s)}));
+        notify('本单已切换至「'+target.name+'」');
+      }catch(e){notify(e.message,'warn')}
+    };
+    if(!securityHasPassword) return apply();
+    pendingActionRef.current=apply;
+    setGate({mode:'switch'});
+  }
+  function schemeProps(stack){
+    return {schemes:state.schemes,schemeId:schemeFor(stack)?.id,schemeDisabled:schemeLocked(stack)||!!printing,
+      onScheme:(id,selected)=>chooseScheme(stack,id,selected)};
+  }
 
   function requireUnlock(action) {
     if (!priceLocked) { action?.(); return; }
@@ -675,10 +704,11 @@ export function MainApp() {
 
   function saveSecurity(patch) {
     updateSettings({ security: { ...(stateRef.current?.settings?.security || security), ...patch } });
-    setPriceUnlocked(!!patch.enabled);
+    setPriceUnlocked(false);
   }
 
   function closeGate() {
+    pendingActionRef.current=null;
     if (gate?.mode === 'setup') {
       setState(prev=>({...prev,settings:{...prev.settings,security:{...prev.settings.security,onboardingDone:true}}}));
       if(initialSetup.current)setDialog('printers');
@@ -774,7 +804,8 @@ export function MainApp() {
     notify('文件已从堆叠移除（未删除原文件）');
   }
 
-  function patchSchemeItem(itemId, patch) {
+  function patchSchemeItem(itemId, patch, schemeId=stateRef.current.activeSchemeId) {
+    const items=stateRef.current.schemes.find(s=>s.id===schemeId)?.items||[];
     const current=items.find(i=>i.id===itemId);
     if(current && !('printer' in patch) && ('paper' in patch || 'duplex' in patch || 'color' in patch)){
       const next={...current,...patch,manualDuplex:false};
@@ -790,7 +821,7 @@ export function MainApp() {
       if (!prev) return prev;
       return {
         ...prev,
-        schemes: prev.schemes.map((s) => s.id === prev.activeSchemeId ? ({
+        schemes: prev.schemes.map((s) => s.id === schemeId ? ({
           ...s,
           items: s.items.map((i) => i.id === itemId ? ({ ...i, ...patch, ...(clearsDevmode ? { devmode: '' } : {}) }) : i),
         }) : s),
@@ -817,11 +848,11 @@ export function MainApp() {
     });
   }
 
-  function reorderSchemeItems(fromId, toId) {
+  function reorderSchemeItems(fromId, toId, schemeId) {
     if (!fromId || !toId || fromId === toId) return;
     setState((prev) => {
       if (!prev) return prev;
-      const scheme = prev.schemes.find((x) => x.id === prev.activeSchemeId);
+      const scheme = prev.schemes.find((x) => x.id === (schemeId||prev.activeSchemeId));
       if (!scheme) return prev;
       const from = scheme.items.findIndex((i) => i.id === fromId);
       const to = scheme.items.findIndex((i) => i.id === toId);
@@ -832,7 +863,7 @@ export function MainApp() {
       return {
         ...prev,
         schemes: prev.schemes.map((x) => x.id === scheme.id ? ({ ...x, items }) : x),
-        slots: items.slice(0, 12).map((i) => i.id),
+        slots: scheme.id===prev.activeSchemeId?items.slice(0, 12).map((i) => i.id):prev.slots,
       };
     });
   }
@@ -902,6 +933,7 @@ export function MainApp() {
   }
 
   function deleteScheme() {
+    if(state.stacks.some(s=>!s.archived&&schemeFor(s)?.id===state.activeSchemeId))return notify('工作台仍在使用该方案，请先切换或归档','warn');
     setState((prev) => {
       if (!prev || prev.schemes.length <= 1) return prev;
       const rest = prev.schemes.filter((s) => s.id !== prev.activeSchemeId);
@@ -921,6 +953,7 @@ export function MainApp() {
   function importConfig(data) {
     const schemes = Array.isArray(data.schemes) && data.schemes.length ? data.schemes : data.scheme ? [data.scheme] : null;
     if (!schemes) throw new Error('配置中没有价格方案');
+    if(state.stacks.some(s=>!s.archived && !schemes.some(x=>x.id===schemeFor(s)?.id)))throw Error('导入会移除工作台在用方案，请先归档相关订单');
     const active = schemes[0];
     setState((prev) => prev ? ({ ...prev, schemes, activeSchemeId: active.id, slots: (data.slots || active.items.slice(0, 12).map((i) => i.id)).slice(0, 12) }) : prev);
     notify('打印配置已导入');
@@ -933,7 +966,7 @@ export function MainApp() {
       setDetailId(stack.id);
       return notify('有文件没有指定规格，请先为它选择打印档位','warn');
     }
-    const jobs = planFiles(files, items, printers, fallback, range);
+    const jobs = planFiles(files, ratesFor(stack), printers, fallback, range);
     if (!jobs.length) return notify('没有可打印的正文','warn');
     const bad = jobs.find(j=>j.error);
     if (bad) return notify(bad.file.name+'：'+bad.error,'error');
@@ -999,7 +1032,7 @@ export function MainApp() {
       pages: files.reduce((s, f) => s + (f.pages || 1), 0), amount: 0, printer: item.printer || defaultPrinter?.displayName || '系统默认',
       itemName: item.name,
     };
-    setState((prev) => prev ? ({ ...prev, tasks: [task, ...prev.tasks].slice(0, 120) }) : prev);
+    setState((prev) => prev ? ({ ...prev, tasks: [{...task,appVersion:APP_VERSION}, ...prev.tasks].slice(0, 120) }) : prev);
     setPrinting({ stage: 'render', percent: 2, title: '正在准备打印', detail: `${files.length} 个文件 · ${copies} 份`, jobId });
     try {
       const mergePrint = opts.mergePrint === undefined ? shouldMergePrint(files) : !!opts.mergePrint;
@@ -1117,6 +1150,7 @@ export function MainApp() {
   async function printSheets(payload) {
     if (!imposition || !payload?.sheets?.length || printing || submitting.current) return;
     const target = state.stacks.find((s) => s.id === imposition.stackId);
+    const items=ratesFor(target);
     const item = items.find((i) => i.id === (target?.itemId || imposition.itemId)) || items[0];
     if (!item) return notify('没有可用的打印配置', 'error');
     const duplex = payload.mode === 'booklet' ? 'longEdge' : 'simplex';
@@ -1135,7 +1169,7 @@ export function MainApp() {
       printer: item.printer || defaultPrinter?.displayName || '系统默认', itemName: item.name,
       coverage: payload.coverage || 0,
     };
-    setState((prev) => prev ? ({ ...prev, tasks: [task, ...prev.tasks].slice(0, 120) }) : prev);
+    setState((prev) => prev ? ({ ...prev, tasks: [{...task,appVersion:APP_VERSION}, ...prev.tasks].slice(0, 120) }) : prev);
     setPrinting({
       stage: 'render', percent: 60, title: '正在准备拼版打印',
       detail: `${payload.sheets.length} 张成品页 · 覆盖率 ${((payload.coverage || 0) * 100).toFixed(1)}%`,
@@ -1196,7 +1230,8 @@ export function MainApp() {
 
   function showTicket(stack) {
     if (!stack.files?.length) return notify('没有可生成明细的文件','warn');
-    const fallback=items.find(i=>i.id===stack.itemId)||items[0];
+    const items=ratesFor(stack);
+    const fallback=rateFor(stack);
     const jobs=planFiles(stack.files,items,printers,fallback);
     if (!jobs.length || jobs.some(j=>!j.item && !j.file.lastTicket && !j.file.ticketRow))
       return notify('请先在堆叠内选择正文档位','warn');
@@ -1216,6 +1251,7 @@ export function MainApp() {
       printedPrinter:printers.find(p=>p.isDefault&&!p.virtual)?.name || printers.find(p=>!p.virtual)?.name};
     const quick=stack.quickCount != null && !stack.archived;
     const original=stateRef.current.stacks.find(s=>s.id===stack.id);
+    const items=ratesFor(original||stack);
     if(!quick&&!test&&!original)return notify('订单已移除','warn');
     if(!stack.files.length)return notify('没有可打印的文件记录','warn');
     const item=test?{paper:'A4',color:'mono',duplex:'longEdge'}:items.find(i=>i.id===stack.itemId)||items[0];
@@ -1238,7 +1274,7 @@ export function MainApp() {
       const pageSize=paper==='custom'?{width:settings.labelWidth,height:settings.labelHeight}:paper;
       const task={id:jobId,kind:'label',title:stack.title,customer:stack.customer,files:['订单页'],
         state:'printing',createdAt:Date.now(),pages:0,amount:0,printer:route.device};
-      setState(prev=>({...prev,tasks:[task,...prev.tasks].slice(0,120)}));
+      setState(prev=>({...prev,tasks:[{...task,appVersion:APP_VERSION},...prev.tasks].slice(0,120)}));
       const result=await window.cloudPrint.printHtml({
         html:sheetHtml(data,qr,settings),jobId,deviceName:route.device,color:!!settings.labelColor,copies:1,
         item:{paper,duplex:'simplex',printer:route.device},pageSize,landscape:settings.labelOrientation==='landscape',
@@ -1416,7 +1452,7 @@ export function MainApp() {
   function printSelectedStack() {
     if (!selectedStack) return notify('请先选择一个堆叠', 'warn');
     if (!selectedStack.files?.length) return notify('这个堆叠还没有文件', 'warn');
-    const item = items.find((i) => i.id === selectedStack.itemId) || items[0];
+    const item = rateFor(selectedStack);
     printFiles(selectedStack.files, item, { copies: 1, skipBlank: selectedStack.skipBlank }, selectedStack);
   }
 
@@ -1437,7 +1473,7 @@ export function MainApp() {
     } else if (action === 'label') {
       showTicket(stack);
     } else if (action === 'print') {
-      const item = items.find((i) => i.id === stack.itemId) || items[0];
+      const item = rateFor(stack);
       printFiles(stack.files, item, { copies: 1, skipBlank: stack.skipBlank }, stack);
     } else if (action === 'paid') {
       markPaid(stack);
@@ -1522,6 +1558,7 @@ export function MainApp() {
     return (
       <div className="app-boot error">
         <h1>启动失败</h1>
+        <strong className="error-version">墨印 v{APP_VERSION}</strong>
         <p>{boot.error || '无法读取本机配置'}</p>
         <button type="button" className="btn btn-primary" onClick={() => window.location.reload()}>重试</button>
       </div>
@@ -1532,7 +1569,7 @@ export function MainApp() {
   const hasFilters = !!deliveryFilter || !!search || filter !== 'all' || range !== 'all';
   const activeCount = state.stacks.filter((s) => !s.archived).length;
   const quick = state.quick;
-  const itemForCard = (stack) => items.find((i) => i.id === stack.itemId) || items[0];
+  const itemForCard = (stack) => rateFor(stack);
 
   return (
     <div className="app-shell" style={appearanceStyle}>
@@ -1590,6 +1627,7 @@ export function MainApp() {
                   <StackCard
                     key={stack.id}
                     stack={stack}
+                    {...schemeProps(stack)}
                     onPhonePrint={()=>printPlanned(stack,stack.files,itemForCard(stack))}
                     active={stack.id === selectedStackId}
                     item={itemForCard(stack)}
@@ -1644,7 +1682,7 @@ export function MainApp() {
               onCustomer={() => setCustomerPrompt({ quick: true })}
               onClear={() => updateQuick(clearedQuick(quick))}
               onCopies={(n) => updateQuick({ copies: n })}
-              onOpenSettings={() => setDialog('print')}
+              onOpenSettings={() => requireUnlock(()=>setDialog('print'))}
               onReorder={(from, to) => setState((prev) => {
                 if (!prev) return prev;
                 const slots = (prev.slots || []).slice();
@@ -1662,13 +1700,13 @@ export function MainApp() {
       {detailStack ? (
         <StackDetail
           key={detailStack.id}
-          stack={detailStack} items={items} printers={printers} settings={state.settings}
+          stack={detailStack} {...schemeProps(detailStack)} items={ratesFor(detailStack)} printers={printers} settings={state.settings}
           onClose={() => setDetailId(null)}
           onPrint={(files, item, opts) => printFiles(files, item, { ...opts, reviewed: true }, detailStack)}
           onPrintLabel={showTicket} onFileConfig={patchFile}
           onPlan={(files,item,range)=>printPlanned(detailStack,files,item,range)}
           onUpdateStack={patchStack}
-          onUpdateItem={patchSchemeItem}
+          onUpdateItem={(id,patch)=>patchSchemeItem(id,patch,schemeFor(detailStack).id)}
           onReveal={(p) => p && window.cloudPrint.revealFile(p)}
           onRemoveFile={removeFile}
           onAddFiles={async (id) => {
@@ -1679,15 +1717,15 @@ export function MainApp() {
           onDelivery={()=>setCustomerPrompt({stackId:detailStack.id,order:true})}
           onCustomer={() => setCustomerPrompt({ stackId: detailStack.id })}
           onOpenQueue={() => setQueueOpen(true)}
-          onOpenPreferences={openPrinterPreferences}
+          onOpenPreferences={(name,target)=>openPrinterPreferences(name,target,schemeFor(detailStack).id)}
           onDropPaths={(paths, id) => addPaths(paths, id)}
-          onReorderItems={reorderSchemeItems} onReorderFiles={reorderStackFiles}
+          onReorderItems={(a,b)=>reorderSchemeItems(a,b,schemeFor(detailStack).id)} onReorderFiles={reorderStackFiles}
           onMarkPaid={markPaid}
           onOpenImposition={(selectedFiles, mode) => setImposition({
             files: (selectedFiles || detailStack.files || []).filter(f=>f.role!=='cover'),
             mode,
             stackId: detailStack.id,
-            itemId: detailStack.itemId || items[0]?.id,
+            schemeId:schemeFor(detailStack)?.id, itemId: rateFor(detailStack)?.id,
           })}
           notify={notify}
         />
@@ -1697,18 +1735,19 @@ export function MainApp() {
         <ImpositionDialog
           open
           files={imposition.files}
-          item={items.find((i) => i.id === (imposition.itemId || items[0]?.id)) || items[0]}
+          item={rateFor(imposition)}
           dpi={state.settings.pdfDpi || 300}
           initialMode={imposition.mode}
           onClose={() => setImposition(null)}
           onCreate={async (job,paper)=>{
             const file=await window.cloudPrint.createLayout(job);
+            const items=ratesFor(imposition);
             const current=items.find(i=>i.id===imposition.itemId);
             const candidates=items.filter(i=>i.paper===paper&&i.duplex==='simplex');
             const compatible=candidates.filter(i=>validateItem(i,printers).ok);
             const preferred=compatible.find(i=>i.color===current?.color)||compatible[0]||candidates[0];
             setImposition(null);
-            createStackWithFiles([file],'manual',{title:job.label+' · '+job.pages+'页',itemId:preferred?.id});
+            createStackWithFiles([file],'manual',{title:job.label+' · '+job.pages+'页',schemeId:imposition.schemeId,itemId:preferred?.id});
             notify(compatible.length?'已生成独立 PDF，原文件已保留':'已生成 PDF，请先配置 '+paper+' 单面档位','info');
           }}
           onPrint={printSheets}
@@ -1717,16 +1756,16 @@ export function MainApp() {
       ) : null}
 
       <PrintSettings
-        open={dialog === 'print'} state={state} items={items} printers={printers}
+        open={dialog === 'print' && !priceLocked} state={state} items={items} printers={printers}
         onClose={() => setDialog(null)}
-        priceUnlocked={priceUnlocked} onRequireUnlock={requireUnlock}
+        priceUnlocked={!priceLocked} onRequireUnlock={requireUnlock}
         onUpdateItem={patchSchemeItem} onAddItem={addSchemeItem} onDeleteItem={deleteSchemeItem}
         onDuplicateItem={duplicateSchemeItem} onRenameScheme={renameScheme}
         onNewScheme={newScheme} onDeleteScheme={deleteScheme} onSwitchScheme={switchScheme}
         onImport={importConfig} onOpenPreferences={openPrinterPreferences} onUpdateSettings={updateSettings} notify={notify}
       />
 
-      <LabelSettings key={dialog==='ticket'?ticket?.id:dialog==='quickLabel'?'quick':'settings'} areas={state.settings.deliveryAreas} items={items}
+      <LabelSettings key={dialog==='ticket'?ticket?.id:dialog==='quickLabel'?'quick':'settings'} areas={state.settings.deliveryAreas} items={dialog==='ticket'?ratesFor(ticket):items}
         open={['label','ticket','quickLabel'].includes(dialog)} settings={state.settings} printers={printers}
         target={dialog==='quickLabel'?quickTicket(state.quick):dialog==='ticket'?ticket:null} busy={labelBusy}
         onSubmit={stack=>printLabel(stack)}
@@ -1749,8 +1788,7 @@ export function MainApp() {
         onOpenSecurity={() => setGate({ mode: 'manage' })}
         onRequireUnlock={requireUnlock}
         onOpenPrintSettings={() => {
-          if (priceLocked) requireUnlock(() => setDialog('print'));
-          else setDialog('print');
+          setDialog('print');
         }}
         onClose={() => { setDialog(null); setSettingsAnchor(null); }} onChange={updateSettings}
         onPickDir={async () => {
@@ -1762,20 +1800,20 @@ export function MainApp() {
         notify={notify}
       />
 
-      <PasswordGate
-        open={!!gate}
+      {gate&&<PasswordGate
+        open
         mode={gate?.mode || 'unlock'}
         security={security}
         allowSkip={gate?.mode === 'setup'}
         onClose={closeGate}
         onUnlock={() => {
-          setPriceUnlocked(true);
+          if(gate.mode!=='switch')setPriceUnlocked(true);
           const action = pendingActionRef.current;
           pendingActionRef.current = null;
           action?.();
         }}
         onSave={saveSecurity}
-      />
+      />}
 
       <UpdateDialog
         info={updateInfo}

@@ -1,3 +1,4 @@
+import { APP_VERSION } from './lib/constants.js';
 import React from 'react';
 
 export class ErrorBoundary extends React.Component {
@@ -19,6 +20,7 @@ export class ErrorBoundary extends React.Component {
       return (
         <div className="app-boot error">
           <h1>界面出现异常</h1>
+          <strong className="error-version">墨印 v{APP_VERSION}</strong>
           <p>{this.state.error.message || String(this.state.error)}</p>
           <button type="button" className="btn btn-primary" onClick={() => window.location.reload()}>重新加载</button>
         </div>

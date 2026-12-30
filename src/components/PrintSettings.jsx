@@ -146,7 +146,7 @@ export function PrintSettings({ open, state, items, printers, priceUnlocked = tr
           <span className="settings-foot-hint">勾选多行后使用上方批量设置；拖动表格右侧把手可调整表格宽度</span>
           <div className="settings-foot-actions">
             <Button variant="ghost" size="sm" icon={Plus} onClick={() => onAddItem?.()}>新建打印项目</Button>
-            <Button variant="primary" size="sm" icon={Plus} onClick={() => onNewScheme?.()}>新建打印池</Button>
+            <Button variant="primary" size="sm" icon={Plus} onClick={() => onNewScheme?.()}>新建价格方案</Button>
           </div>
         </>
       )}

@@ -1,3 +1,4 @@
+import { APP_VERSION } from '../lib/constants.js';
 import {
   MapPin, Users, Minus, Square, Copy, X, Search, Printer, Tags, Pin, Smartphone, Plus, Settings2,
   Clock3, ArrowUpDown, PanelRightClose, PanelRightOpen, FolderOpen, ChevronDown, Check,
@@ -18,7 +19,7 @@ export function TitleBar({ version, alwaysOnTop, onToggleAlwaysOnTop }) {
       <div className="titlebar-brand">
         <Logo size={27} />
         <span>墨印</span>
-        <span className="titlebar-ver">V{version || '1.5.14'}</span>
+        <span className="titlebar-ver">V{version || APP_VERSION}</span>
       </div>
       <div className="titlebar-actions" onDoubleClick={(e) => e.stopPropagation()}>
         <button type="button" title="窗口置顶" aria-label="窗口置顶" aria-pressed={!!alwaysOnTop}

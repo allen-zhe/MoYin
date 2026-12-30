@@ -1,3 +1,4 @@
+import { APP_VERSION } from '../lib/constants.js';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Layers3, BookOpen, Grid2X2, Repeat2, Scissors, Printer, RefreshCw, AlertTriangle, CheckCircle2, ChevronLeft, ChevronRight } from 'lucide-react';
 import { Modal, Button, Select, Spinner, Segmented } from './ui.jsx';
@@ -281,7 +282,7 @@ export function ImpositionDialog({ open, files, item, initialMode, dpi = 300, on
           </div>
           <div className="imposition-page-stage">
             {busy ? <div className="imposition-empty"><Spinner size={24} /><span>正在渲染页面…</span></div> : null}
-            {!busy && error ? <div className="imposition-empty error"><AlertTriangle size={26} /><b>无法生成</b><span>{error}</span></div> : null}
+            {!busy && error ? <div className="imposition-empty error"><AlertTriangle size={26} /><b>无法生成</b><strong className="error-version">墨印 v{APP_VERSION}</strong><span>{error}</span></div> : null}
             {!busy && !error && sheets[idx] ? <img key={idx} src={sheets[idx].dataUrl} alt={`拼版预览 第 ${idx + 1} 张`} /> : null}
             {!busy && !error && !sheets[0] ? <div className="imposition-empty"><Layers3 size={30} /><span>选择模板后生成预览</span></div> : null}
           </div>

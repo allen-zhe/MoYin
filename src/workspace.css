@@ -407,3 +407,13 @@
 .number-list .area-chips{justify-content:flex-start;max-height:112px;overflow:auto}
 .number-list .area-chips:empty{display:none}
 .number-list .tool-chip{white-space:normal}
+
+.stack-rate-select { flex:0 1 94px; min-width:56px; max-width:30%; background:var(--accent-wash); color:var(--accent-dark); padding:4px 5px; border:1px solid var(--accent-line); border-radius:9px; text-overflow:ellipsis; font-size:11px; cursor:pointer; }
+.stack-rate-select:disabled { cursor:default; opacity:.8; }
+.detail-head-tools .scheme-inline .control { min-width:88px; max-width:130px; }
+.detail-head .detail-head-tools { flex-wrap:wrap; }
+.overlay:has(.password-gate) { z-index:1000; }
+
+.error-version {display:inline-flex;align-items:center;flex:none;white-space:nowrap;border-radius:7px;background:#ffedd1;color:#7f3905;padding:3px 8px;font-size:13px;line-height:1.45;font-weight:700;font-variant-numeric:tabular-nums;user-select:text}
+.toast .toast-text,.queue-item-error {overflow-wrap:anywhere;user-select:text}
+.toast-error {max-width:min(92vw,680px)}

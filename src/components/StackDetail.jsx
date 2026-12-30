@@ -1,3 +1,4 @@
+import { APP_VERSION } from '../lib/constants.js';
 import { fulfillment } from '../lib/delivery.js';
 import { useEffect, useMemo, useState } from 'react';
 import {
@@ -17,7 +18,7 @@ import {
 } from '../lib/specs.js';
 
 export function StackDetail({
-  stack, items, printers, settings, onPlan, onFileConfig, onClose, onPrint, onPrintLabel, onUpdateStack,
+  stack, schemes=[], schemeId, schemeDisabled, onScheme, items, printers, settings, onPlan, onFileConfig, onClose, onPrint, onPrintLabel, onUpdateStack,
   onUpdateItem, onReveal, onRemoveFile, onAddFiles, onArchive, onCustomer, onDelivery, onOpenQueue, onOpenPreferences, onOpenImposition, onDropPaths, onReorderItems, onReorderFiles, onMarkPaid, notify,
 }) {
   const order = stack.receiveOrder;
@@ -43,7 +44,11 @@ export function StackDetail({
   const [pageRange, setPageRange] = useState('');
   const [zoom, setZoom] = useState(1);
   const [fileCtx, setFileCtx] = useState(null);
-  const item = items.find((i) => i.id === itemId) || items[0];
+  const item = items.find((i) => i.id === itemId) || items.find(i=>i.id===stack.itemId) || items[0];
+  useEffect(()=>{
+    if(!items.some(i=>i.id===itemId))setItemId(item?.id||'');
+    setManual(null);setSpecWarning(null);
+  },[schemeId]);
   const selectedFiles = (stack.files || []).filter((f) => selected.has(f.id));
   const mixed = groups.size > 1 && !commonRequestedSpec(selectedFiles) && selectedFiles.length > 1;
   const allSelected = printable.length > 0 && printable.every((f) => selected.has(f.id));
@@ -163,7 +168,13 @@ export function StackDetail({
             </button>
             <label className="scheme-inline">
               <span>价格方案</span>
-              <Select value={itemId} onChange={(e) => setItemId(e.target.value)} aria-label="价格方案">
+              <Select value={schemeId} disabled={schemeDisabled||schemes.length<2} onChange={e=>onScheme(e.target.value,item?.id)} aria-label="价格方案">
+                {schemes.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}
+              </Select>
+            </label>
+            <label className="scheme-inline">
+              <span>打印档位</span>
+              <Select value={item?.id||''} onChange={(e) => setItemId(e.target.value)} aria-label="打印档位">
                 {items.map((i) => <option key={i.id} value={i.id}>{i.name}</option>)}
               </Select>
             </label>
@@ -194,6 +205,10 @@ export function StackDetail({
             {(stack.delivery?.note??order.note) && <strong>留言　{stack.delivery?.note??order.note}</strong>}
           </div>
         )}
+        {stack.files?.some(f=>f.convertError)&&<details style={{padding:'6px 16px',maxHeight:125,overflow:'auto',color:'var(--text)'}}>
+          <summary style={{cursor:'pointer'}}>文件转换异常 · <b className="error-version">当前墨印 v{APP_VERSION}</b> · 查看详情</summary>
+          {stack.files.filter(f=>f.convertError).map(f=><p key={f.id} style={{whiteSpace:'pre-wrap',userSelect:'text'}}>{f.name} · {f.convertError}</p>)}
+        </details>}
         <div className="detail-items">
           {items.map((cfg, idx) => (
             <div

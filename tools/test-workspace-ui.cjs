@@ -67,6 +67,12 @@ async function run() {
       payment:printed?(i===4?'paid':'unpaid'):'none',frozenAmount:printed?12.5:null,
       files:[{id:'f'+i,path:String(i),name:(i>=6?'归档-':'')+names[i%6]+'.pdf',ext:'pdf',pages:1,printed:printed?1:0}]};
   });
+  if(process.argv.includes('--rates')){
+    state.stacks[0].files[0].convertError='未找到内置 Office 转换组件';
+    state.stacks[0].itemId=state.schemes[0].items[0].id;
+    state.stacks[0].files[0].configId=state.schemes[0].items[1].id;
+    state.schemes.push({id:'bulk',name:'大客户',items:state.schemes[0].items.map(i=>({...i,id:'bulk'+i.id,price:0.18}))});
+  }
   if(process.argv.includes('--tickets')){
     Object.assign(state.settings,{autoLabel:true,labelPaid:true,simulatePrint:false});
     for(const item of state.schemes[0].items) if(item.color==='color') item.printer='Studio Color';
@@ -142,6 +148,49 @@ async function run() {
   await win.loadFile(preview);
   for(let i=0;i<60&&!await js("document.querySelectorAll('.stack-preview img').length===6");i++)await delay(100);
   await wc.insertCSS('* { transition-duration:0s !important; }');
+  if(process.argv.includes('--rates')){
+    const press=async label=>{
+      await js("Array.from(document.querySelectorAll('button')).find(b=>b.textContent.trim()==="+JSON.stringify(label)+").click()");
+      await delay(300);
+    };
+    async function field(sel,value){
+      await js("(()=>{const el=document.querySelector("+JSON.stringify(sel)+");Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el),'value').set.call(el,"+JSON.stringify(value)+");el.dispatchEvent(new Event(el.tagName==='SELECT'?'change':'input',{bubbles:true}))})()");
+      await delay(100);
+    }
+    const entry=(label,v)=>field('.password-gate input[aria-label="'+label+'"]',v);
+    const card='[data-stack-id="s_94012315"] .stack-rate-select';
+    await press('设置');await press('打开价格表');
+    assert.ok(await js("!document.querySelector('.price-cell').readOnly"));
+    await field('.price-cell','3.5');
+    await delay(350);
+    assert.equal(await js('saved.schemes[0].items[0].price'),3.5);
+    await click('.print-settings-modal .modal-close');
+    await press('设置');await press('设置密码');
+    await entry('新老板密码','987654');await entry('确认老板密码','987654');
+    await field('[list=owner-questions]','测试问题');await entry('答案','测试答案');await entry('员工密码（可选）','1234');
+    await press('保存');await click('.app-settings-modal .modal-close');
+    await field(card,'bulk');await entry('员工或老板密码','1234');await press('确认');await delay(400);
+    assert.equal(await js('saved.stacks[0].schemeId'),'bulk');
+    assert.ok(await js("saved.stacks[0].files[0].configId.startsWith('bulk')"));
+    assert.equal(await js('saved.stacks[1].schemeId'),'default');
+    assert.equal(await js('saved.activeSchemeId'),'default');
+    await press('设置');await press('打开价格表');await entry('老板密码','1234');await press('确认');
+    assert.ok(await js("!!document.querySelector('.password-error')&&!document.querySelector('.price-cell')"));
+    await press('忘记密码');await entry('找回答案','测试答案');await entry('新老板密码','5678');await entry('确认老板密码','5678');await press('重置密码');
+    assert.ok(await js("!!document.querySelector('.price-cell')"));
+    await click('.print-settings-modal .modal-close');
+    await press('设置');await press('打开价格表');await entry('老板密码','5678');await press('确认');
+    await click('.print-settings-modal .modal-close');
+    await js("document.querySelector('[data-stack-id=s_94012315]').dispatchEvent(new MouseEvent('dblclick',{bubbles:true}))");
+    await delay(300);
+    assert.equal(await js("document.querySelector('.detail-head [aria-label=价格方案]').value"),'bulk');
+    assert.ok(await js("document.querySelector('.detail-modal .error-version').textContent.includes('"+require('../package.json').version+"')"));
+    await field('.detail-head [aria-label=价格方案]','default');await entry('员工或老板密码','1234');await press('确认');
+    assert.equal(await js("document.querySelector('.detail-head [aria-label=价格方案]').value"),'default');
+    await snap('rates');
+    console.log('Open pricing, custom recovery, employee isolation, owner re-lock, card and detail schemes passed');
+    win.destroy();return;
+  }
   if(devices){
     await click('.modal-close');
     await snap('initial');

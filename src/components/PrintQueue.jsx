@@ -1,3 +1,4 @@
+import { APP_VERSION } from '../lib/constants.js';
 import { useEffect, useMemo, useState } from 'react';
 import { Printer, History, X, Search, RefreshCw, ListChecks, CircleAlert, CheckCircle2, Clock3 } from 'lucide-react';
 import { formatDate, money } from '../lib/format.js';
@@ -77,7 +78,7 @@ export function PrintQueue({ open, tasks, onClose, onRefresh }) {
                   <span>{t.preview ? 'PDF 检查 · ' : t.simulated ? '模拟 · ' : ''}{statusText[t.state] || '处理中'}</span>
                 </div>
                 {t.state === 'partial' && <div>{t.preview ? '已导出' : '已提交'} {t.submitted?.join('、')}</div>}
-                {t.error ? <div className="queue-item-error">{t.error}</div> : null}
+                {t.error ? <div className="queue-item-error"><strong className="error-version">{t.appVersion?'墨印 v'+t.appVersion:'当前墨印 v'+APP_VERSION+' · 历史任务'}</strong> {t.error}</div> : null}
               </div>
             ))}
           </div>

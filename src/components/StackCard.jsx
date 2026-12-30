@@ -35,7 +35,7 @@ export function OrderList({ stacks, onOpen, onContextMenu, onRestore, onLocate, 
   );
 }
 
-export function StackCard({ stack, onPhonePrint, active, onDelivery, onCustomer, onPaid, onArchive, item, duplicate, onSelect, onOpen, onContextMenu, onDropFiles }) {
+export function StackCard({ stack, schemes=[], schemeId, schemeDisabled, onScheme, onPhonePrint, active, onDelivery, onCustomer, onPaid, onArchive, item, duplicate, onSelect, onOpen, onContextMenu, onDropFiles }) {
   const printState = stackPrintState(stack);
   const first = stack.files?.[0];
   const pages = stackPages(stack);
@@ -71,6 +71,12 @@ export function StackCard({ stack, onPhonePrint, active, onDelivery, onCustomer,
         <span className="stack-index">{stack.manual ? <Layers2 size={15} /> : stack.source === 'receive' ? <Smartphone size={15} /> : <Clock3 size={15} />}</span>
         <h3 title={stack.title}>{stack.title || '未命名堆叠'}</h3>
         {stack.browserId && <small title={"浏览器编号 "+stack.browserId}>终端 · {stack.browserId.slice(-6)}</small>}
+        {schemes.length>0&&!stack.archived&&<select className="stack-rate-select" aria-label="堆叠价格方案"
+          title={schemeDisabled?'已打印或已出订单页，保留原方案':'仅切换本单价格方案'} value={schemeId} disabled={schemeDisabled||schemes.length<2}
+          onClick={e=>e.stopPropagation()} onDoubleClick={e=>e.stopPropagation()} onKeyDown={e=>e.stopPropagation()}
+          onChange={e=>onScheme(e.target.value)}>
+          {schemes.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}
+        </select>}
         {printState !== 'empty' && <span className={'print-state ' + printState}>
           {printState === 'printed' ? '已打印' : printState === 'partial' ? '部分打印' : '未打印'}
         </span>}

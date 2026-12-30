@@ -34,7 +34,7 @@ export function QuickApp() {
   const notify = useCallback((message, type = 'info') => {
     const id = uid('t_');
     setToasts((prev) => [...prev, { id, message, type }]);
-    setTimeout(() => setToasts((prev) => prev.filter((t) => t.id !== id)), 3200);
+    setTimeout(() => setToasts((prev) => prev.filter((t) => t.id !== id)), type==='error'?12000:3200);
   }, []);
 
   useEffect(() => {
