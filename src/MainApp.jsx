@@ -1092,6 +1092,7 @@ export function MainApp() {
         const hours = Math.max(1, Number(state.settings.splitHours) || 12);
         // 手机姓名可重复，有手机号时必须同时匹配。仅提醒确实打印过的待收订单。
         const similar = state.stacks.filter((st) => st.id !== targetStack.id && st.customer === targetStack.customer
+          && (targetStack.customerId || targetStack.delivery?.phone || targetStack.phone)
           && (st.delivery?.phone ?? st.phone ?? '') === (targetStack.delivery?.phone ?? targetStack.phone ?? '') && (st.customerId||'')===(targetStack.customerId||'') && st.printedAt && outstanding(st) > 0
           && now - st.printedAt < hours * 3600 * 1000);
         if (similar.length) notify(`客户「${targetStack.customer}」在 ${hours} 小时内还有 ${similar.length} 个已打印堆叠，可考虑合并收款。`, 'warn');

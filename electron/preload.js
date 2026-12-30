@@ -37,6 +37,7 @@ contextBridge.exposeInMainWorld('cloudPrint', {
   createLayout: (job) => ipcRenderer.invoke('pdf:layout', job),
   exportPdf: (job) => ipcRenderer.invoke('pdf:export', job),
   diagnoseReceive: (address) => ipcRenderer.invoke('receive:diagnose', address),
+  mobileAccess: (id,block) => ipcRenderer.invoke('receive:access',id,block),
   receiveInfo: () => ipcRenderer.invoke('receive:info'),
   pickReceivePem: (kind) => ipcRenderer.invoke('receive:pickPem', kind),
   validateReceiveTls: (config) => ipcRenderer.invoke('receive:validateTls', config),

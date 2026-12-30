@@ -16,6 +16,45 @@ function Row({ label, hint, children }) {
   );
 }
 
+function MobileAccessSettings({enabled}){
+  const [rows,setRows]=useState([]);
+
+  const [error,setError]=useState('');
+  const [pending,setPending]=useState('');
+  async function refresh(id,block){
+    try {
+      const list = await window.cloudPrint.mobileAccess(id,block);
+      if (!Array.isArray(list)) throw Error();
+      setRows(list);
+      setPending('');
+      setError('');
+    } catch { setError('访问记录已变化或无法保存，请刷新后重试。'); }
+  }
+  useEffect(()=>{refresh()},[]);
+  return <details style={{padding:'12px 0'}}>
+    <summary style={{cursor:'pointer'}}>扫码访问与黑名单 · 已拉黑 {rows.filter(r=>r.blocked).length}</summary>
+    <p>清除 Cookie 或换浏览器后，浏览器规则可能失效。IP 仅供核对。</p>
+    {enabled&&<p>接口拉黑会影响同一网络接口下的所有浏览器。只可选择最近 45 秒内确认的接口，网关和无法识别的连接仅支持浏览器拉黑。</p>}
+    {rows.filter(r=>r.id.startsWith('mac:')).map(r=><Row key={r.id} label={'接口 · '+r.id.slice(-10)} hint={enabled?'已拉黑':'已暂停'}>
+      <Button size="sm" onClick={()=>refresh(r.id,false)}>解除接口拉黑</Button>
+    </Row>)}
+    <Button size="sm" onClick={()=>refresh()}>刷新最近访问</Button>
+    {error&&<p role="alert">{error}</p>}
+    {!rows.length&&!error&&<p>暂无访问记录</p>}
+    <div style={{maxHeight:280,overflow:'auto'}}>
+      {rows.filter(r=>!r.id.startsWith("mac:")).map(r=><Row key={r.id} label={'终端 · '+r.id.slice(-6)+(r.blocked?' · 已拉黑':'')}
+        hint={[r.id,r.order,r.ip,enabled&&(r.network?'接口 '+r.network.slice(-10):'无可用接口'),r.time&&new Date(r.time).toLocaleString()].filter(Boolean).join(' · ')}>
+        {enabled&&r.network&&!rows.some(b=>b.id===r.network)&&Date.now()-r.time<45000&&
+          <Button size="sm" onClick={()=>pending===r.network?refresh(r.network,true):setPending(r.network)}>
+            {pending===r.network?'确认拦截此接口':'拉黑接口'}</Button>}
+        {(pending===r.id||pending===r.network)&&<Button size="sm" onClick={()=>setPending('')}>取消</Button>}
+        <Button size="sm" onClick={()=>r.blocked||pending===r.id?refresh(r.id,!r.blocked):setPending(r.id)}>
+          {r.blocked?'解除拉黑':pending===r.id?'确认拉黑':'拉黑浏览器'}</Button>
+      </Row>)}
+    </div>
+  </details>;
+}
+
 function ReceiveTlsSettings({ config, onApply, receive }) {
   const [draft, setDraft] = useState(config);
   const [message, setMessage] = useState('');
@@ -210,6 +249,13 @@ export function AppSettings({ open, settings, receive, initialAnchor, priceUnloc
               <Row label="手机自动报价" hint="选择文档后临时传至柜台读取页数，自动显示预估费用。关闭不影响柜台计价。">
                 <Toggle checked={settings.mobileAutoQuote !== false} onChange={(v) => update({ mobileAutoQuote: v })} label="手机自动报价" />
               </Row>
+              <Row label="显示访问识别提示" hint="在手机下单页告知顾客浏览器识别及局域网信息的用途。刷新手机页生效。">
+                <Toggle checked={settings.mobileAccessNotice===true} onChange={v=>update({mobileAccessNotice:v})} label="显示访问识别提示" />
+              </Row>
+              <Row label="MAC 辅助拉黑（实验性）" hint="仅 Windows 局域网 IPv4。开启后刷新手机页，再在下方选择拉黑接口。随机 MAC 可能变化，共享网络存在误封风险。关闭即暂停接口规则，浏览器规则不受影响。">
+                <Toggle checked={settings.mobileMacBlock===true} onChange={v=>update({mobileMacBlock:v})} label="MAC 辅助拉黑（实验性）" />
+              </Row>
+              <MobileAccessSettings enabled={settings.mobileMacBlock===true}/>
               <Row label="服务端口" hint="如果端口被占用会自动顺延；修改后到二维码页点“刷新地址”">
                 <input className="control input small-input" type="number" min="1024" max="65535" value={settings.receivePort} onChange={(e) => update({ receivePort: Math.max(1024, Math.min(65535, Number(e.target.value) || 18666)) })} />
               </Row>

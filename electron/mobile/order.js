@@ -370,6 +370,15 @@ function switchPage(next) {
 $('next').onclick = () => switchPage(true);
 $('back').onclick = () => switchPage(false);
 $('review').oninput = () => message();
+// 本地只记住自愿保存的姓名，手机号和地址不回填，不凭此关联会员。
+const memoryKey = config.siteKey + ':name';
+try {
+  const saved = localStorage.getItem(memoryKey);
+  if (saved) { $('customerName').value=saved; $('rememberName').checked=true; }
+} catch {}
+$('rememberName').onchange=()=>{
+  if (!$('rememberName').checked) try { localStorage.removeItem(memoryKey); } catch {}
+};
 function checkContact() {
   const customerName = $('customerName').value.trim();
   const phone = $('phone').value.replace(/[\s()-]/g, '').replace(/^(?:\+86|0086)/, '');
@@ -477,6 +486,7 @@ async function submit() {
     if (cover) fd.append('file', cover, cover.name);
     if (!requestId) requestId = Array.from(crypto.getRandomValues(new Uint8Array(16)), (n) => n.toString(16).padStart(2, '0')).join('');
     const { order } = await post('upload', fd, requestId);
+    if ($('rememberName').checked) try { localStorage.setItem(memoryKey,contact.customerName); } catch {}
     finished = true;
     $('editor').hidden = $('dock').hidden = true;
     $('success').hidden = false;

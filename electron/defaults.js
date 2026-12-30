@@ -48,6 +48,8 @@ function createDefaultState() {
       printTableWidth: 1860,
       receiveEnabled: true,
       receivePort: 18666,
+      mobileAccessNotice: false,
+      mobileMacBlock: false,
       mobilePriceList: true,
       mobileAutoQuote: true,
       receiveTls: { enabled: false, hostname: '', certPath: '', keyPath: '' },
@@ -120,6 +122,16 @@ function normalizeState(input) {
   };
   state.schemes = Array.isArray(input.schemes) && input.schemes.length ? input.schemes : base.schemes;
   state.customers = Array.isArray(input.customers) ? input.customers.filter((c) => c?.id && typeof c.name === 'string') : [];
+  // 保留已分配号码，旧档案从最早建立的开始补号。删除档案不回收号码。
+  const seen = new Set();
+  let serial = Number.isSafeInteger(state.customerSerial) ? Math.max(0,state.customerSerial) : 0;
+  for (const c of state.customers) if(Number.isSafeInteger(c.serial)) serial=Math.max(serial,c.serial);
+  state.customers = state.customers.slice().reverse().map(c=>{
+    const n = Number.isSafeInteger(c.serial) && c.serial>0 && !seen.has(c.serial) ? c.serial : ++serial;
+    seen.add(n);
+    return {...c,serial:n};
+  }).reverse();
+  state.customerSerial = serial;
   const areas=state.settings.deliveryAreas;
   state.settings.deliveryAreas=Array.isArray(areas)?areas.filter(a=>typeof a?.name==='string'&&Array.isArray(a.buildings))
     .map(a=>({name:a.name,buildings:a.buildings.filter(b=>typeof b==='string'),

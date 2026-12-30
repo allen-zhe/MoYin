@@ -7,6 +7,7 @@ import {orderDraft,clean,keyOf,editAddress,validateAddress,snapshot,forOrder,isP
 import {AddressFields,Areas} from './Delivery.jsx';
 
 // 本单只编辑快照。按客户 ID 带入档案，不按姓名自动关联会员。
+const numberOf=c=>c?.serial?'C'+String(c.serial).padStart(5,'0'):'';
 function OrderInfo({current,customers,areas,onClose,onChange,autoPayment}){
   const [choice,setChoice]=useState('');
   const [query,setQuery]=useState('');
@@ -14,7 +15,7 @@ function OrderInfo({current,customers,areas,onClose,onChange,autoPayment}){
   const original=customers.find(c=>c.id===current.customerId);
   const person=choice?customers.find(c=>c.id===choice):original;
   const error=isPickup(draft.method)?'':validateAddress(draft);
-  const options=customers.filter(c=>c.id===choice||[c.name,c.delivery?.phone,c.delivery?.address].some(v=>keyOf(v).includes(keyOf(query))));
+  const options=customers.filter(c=>c.id===choice||[numberOf(c),c.name,c.delivery?.phone,c.delivery?.address].some(v=>keyOf(v).includes(keyOf(query))));
   function select(id){
     setChoice(id);
     if(!id)return setDraft(editAddress({...current.delivery,note:current.delivery?.note??current.receiveOrder?.note??''},current.phone));
@@ -33,7 +34,7 @@ function OrderInfo({current,customers,areas,onClose,onChange,autoPayment}){
       <select className="control" aria-label="本单客户" value={choice} onChange={e=>select(e.target.value)}>
         <option value="">当前 · {current.customer||'散客'}</option>
         <option value=":guest">散客 · 不关联档案</option>
-        {options.map(c=><option key={c.id} value={c.id}>{[c.name,c.member?'会员':'',c.delivery?.phone&&'尾号 '+c.delivery.phone.slice(-4)].filter(Boolean).join(' · ')}</option>)}
+        {options.map(c=><option key={c.id} value={c.id}>{[numberOf(c),c.name,c.member?'会员':'',c.delivery?.phone&&'尾号 '+c.delivery.phone.slice(-4)].filter(Boolean).join(' · ')}</option>)}
       </select>
       {choice&&<p>保存将替换原客户及本单联系信息。{person?.member&&autoPayment?'会员自动收款已开启。':''}</p>}
       <AddressFields value={draft} onChange={change} areas={areas}/>
@@ -56,11 +57,11 @@ function CustomerPicker({current,customers,autoPayment,onChange,onClose,manage,a
   const [removing,setRemoving]=useState('');
   const [pending,setPending]=useState(null);
   const [draft,setDraft]=useState(()=>editAddress());
-  const matches=customers.filter(c=>[c.name,c.delivery?.phone,c.delivery?.address].some(v=>keyOf(v).includes(keyOf(query))));
+  const matches=customers.filter(c=>[numberOf(c),c.name,c.delivery?.phone,c.delivery?.address].some(v=>keyOf(v).includes(keyOf(query))));
   const profile=page==='profile';
   const name=clean(person.name);
   const conflict=customers.some(c=>c.id!==person.id&&keyOf(c.name)===keyOf(name)&&clean(c.delivery?.phone)===clean(draft.phone));
-  const error=profile&&(!name||name==='散客')?'请输入客户名称':profile&&conflict?'同名客户请填写不同的联系电话':
+  const error=profile&&(!name||name==='散客')?'请输入客户名称':
     validateAddress(draft);
   function edit(c){
     setPerson(c);setDraft(editAddress(c.delivery));setPage('profile');setRemoving('');
@@ -77,6 +78,7 @@ function CustomerPicker({current,customers,autoPayment,onChange,onClose,manage,a
   function save(select){
     if(error)return;
     if(!profile)return;
+    if(conflict&&!window.confirm('已有同名且电话相同或均未填的客户。确认作为不同档案保存？'))return;
     const c={...person,id:person.id||uid('c_'),name,delivery:snapshot(draft)};
     const change={[person.id?'edit':'add']:c};
     if(select)return choose(c,change);
@@ -94,12 +96,12 @@ function CustomerPicker({current,customers,autoPayment,onChange,onClose,manage,a
       </div>}
       {page==='areas'?<Areas areas={areas} onSave={onAreas}/>:page==='list'?<>
         {!manage&&<button className="customer-choice" onClick={()=>choose(null)}><UserRound size={16}/> 散客 <small>无需登记</small></button>}
-        <input className="control input" value={query} autoFocus maxLength={80} placeholder="搜索姓名、电话、小区或房号"
+        <input className="control input" value={query} autoFocus maxLength={80} placeholder="搜索编号、姓名、电话、小区或房号"
           onChange={e=>{setQuery(e.target.value);setRemoving('')}}/>
         <div className="customer-list">
           {matches.map(c=><div key={c.id}>
             <button className="customer-choice" onClick={()=>manage?edit(c):choose(c)}>
-              <b>{c.name}<span>{[c.delivery?.phone,c.delivery?.address].filter(Boolean).join(' · ')}</span></b>
+              <b>{numberOf(c)} · {c.name}<span>{[c.delivery?.phone,c.delivery?.address].filter(Boolean).join(' · ')}</span></b>
               <small>{c.member?'会员':'常客'}</small>
             </button>
             <button className="customer-delete" title="编辑客户" onClick={()=>edit(c)}><Pencil size={14}/></button>

@@ -28,6 +28,11 @@ let quickWindow = null;
 let tray = null;
 let watcher = null;
 let receiveServer = null;
+let mobileAccess;
+function getMobileAccess() {
+  const { MobileAccess } = require('./mobileAccess');
+  return mobileAccess ||= new MobileAccess(path.join(dataDir(),'mobile-access.json'),()=>readState().settings.mobileMacBlock===true);
+}
 let lastWatcherFiles = [];
 let quitting = false;
 
@@ -216,6 +221,7 @@ async function startReceive(port, tlsConfig = readState().settings.receiveTls) {
 
   if (!receiveServer) {
     receiveServer = new ReceiveServer({
+      access:getMobileAccess(),
       resolveDir: () => {
         try { return readState().settings.receiveDir || ''; } catch { return ''; }
       },
@@ -680,6 +686,7 @@ function registerIpc() {
     return result;
   });
 
+  ipcMain.handle('receive:access', (_e,id,block) => getMobileAccess().view(id,block));
   ipcMain.handle('receive:info', () => (receiveServer ? receiveServer.info() : { running: false, port: 0, url: '' }));
   ipcMain.handle('receive:diagnose', (_e, address) => receiveServer
     ? receiveServer.diagnose(address)

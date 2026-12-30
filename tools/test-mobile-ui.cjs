@@ -14,7 +14,9 @@ app.setPath('userData', root);
 app.disableHardwareAcceleration();
 const state = createDefaultState();
 const orders = [];
+const access = new (require('../electron/mobileAccess').MobileAccess)(path.join(root,'access.json'));
 const receiver = new ReceiveServer({
+  access,
   getPricing:()=>state,
   resolveDir: () => root,
   getAreas:()=>[{name:'云栖花园',buildings:['1栋','2栋'],unitMode:'none'},{name:'湖滨新城',buildings:['3栋'],unitMode:'list',units:['东单元','西单元']}],
@@ -80,7 +82,9 @@ async function run() {
     if (!auto) {
       assert.equal(await js("fetch(api('quote'),{method:'POST',body:'{}'}).then(r=>r.status)"),403);
       await click('next');
-      await js("$('customerName').value='测试';submit()");
+      await js("$('customerName').value='测试';$('rememberName').checked=true;submit()");
+      assert.equal(await js('localStorage.getItem(memoryKey)'), '测试');
+      await js("$('rememberName').click()");
       assert.equal(await js("finished && !$('receipt').textContent.includes('¥')"),true);
       assert.ok(orders.pop().order.total>0);
     }
@@ -190,6 +194,7 @@ async function run() {
       onQuickPrinted: (cb) => { window.quickPrinted = cb; },
       listPrinters: async () => [{ name: 'test-printer', displayName: '测试打印机', isDefault: true }],
       printImages: async () => ({ ok: true, printer: 'test-printer', simulated: true }),
+      mobileAccess: async () => [{id:'1122334455667788',ip:'127.0.0.1',blocked:false}],
       receiveInfo: async () => ({ running: true, port: 18666, token: 'abcd5678' }),
       pickReceivePem: async (kind) => 'test-' + kind + '.pem',
       validateReceiveTls: async (config) => config.hostname === 'print.example.test' && config.certPath && config.keyPath

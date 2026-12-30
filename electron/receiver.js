@@ -176,7 +176,7 @@ function readOrder(files, fields, bindings,areas) {
 }
 
 // 仅下发当前方案的公开计价字段，不传客户资料、成本或打印机配置。
-function mobilePage(token, bindings, areas=[], state={}) {
+function mobilePage(token, bindings, areas=[], state={}, siteKey="local") {
   const autoQuote = state.settings?.mobileAutoQuote !== false;
   const scheme = state.schemes?.find(s => s.id === state.activeSchemeId) || state.schemes?.[0];
   const prices = state.settings?.mobilePriceList === false ? null : (scheme?.items || []).map(item => ({
@@ -186,21 +186,24 @@ function mobilePage(token, bindings, areas=[], state={}) {
   }));
   if (!prices) bindings = bindings.map(({price,options,...b})=>({...b,options:options?.map(({price,...o})=>o)}));
   const asset = (name) => fs.readFileSync(path.join(__dirname, 'mobile', name), 'utf8');
-  const config = { prices, autoQuote, token, bindings, areas, paperDefault: PAPER_DEFAULT_DUPLEX,
+  const config = { siteKey, prices, autoQuote, token, bindings, areas, paperDefault: PAPER_DEFAULT_DUPLEX,
     extensions: [...ALLOWED_EXT], images: [...IMAGE_EXT], maxFiles: MAX_FILES, maxBytes: MAX_BYTES };
   return asset('index.html')
     .replace('/* styles */', () => asset('style.css'))
+    .replace('<!-- access-notice -->',state.settings?.mobileAccessNotice === true
+      ? '<small>本站使用浏览器 Cookie 管理访问，门店可查看连接 IP 并核对局域网接口标识。</small>' : '')
     .replace('<!-- printer -->', () => asset('printer.svg'))
     .replace('/* config */', () => 'const config = ' + JSON.stringify(config).replace(/</g, '\\u003c') + ';')
     .replace('/* client */', () => asset('order.js'));
 }
 
 class ReceiveServer {
-  constructor({ onFiles, onLog, resolveDir, quote, getBindings, getAreas, getPricing, quoteCart } = {}) {
+  constructor({ access, onFiles, onLog, resolveDir, quote, getBindings, getAreas, getPricing, quoteCart } = {}) {
     this.onFiles = onFiles || (() => {});
     this.onLog = onLog || (() => {});
     this.resolveDir = resolveDir || (() => '');
     this.quote = quote || (async () => null);
+    this.access = access;
     this.getPricing = getPricing || (()=>({}));
     this.allowQuote = () => this.getPricing().settings?.mobileAutoQuote !== false;
     this.getAreas = getAreas || (()=>[]);
@@ -278,7 +281,10 @@ class ReceiveServer {
       const ports = port ? [port, port + 1, port + 2, 18688, 18689, 0] : [0];
       let lastError;
       for (const p of new Set(ports.filter((n) => n <= 65535))) {
-        const handler = (req, res) => this.handle(req, res);
+        const handler = (req, res) => {
+          req.on('error',()=>res.destroy());
+          this.handle(req, res).catch(()=>res.destroy());
+        };
         const server = secure ? https.createServer(secure.options, handler) : http.createServer(handler);
         server.keepAliveTimeout = 20000;
         try {
@@ -329,7 +335,7 @@ class ReceiveServer {
     this.visits.set(localAddress, { status, time: Date.now() });
   }
 
-  handle(req, res) {
+  async handle(req, res) {
     let url;
     try { url = new URL(req.url || '/', 'http://localhost'); }
     catch { res.writeHead(400); res.end(); return; }
@@ -345,6 +351,22 @@ class ReceiveServer {
       res.end(body);
     };
 
+    if (this.access) {
+      req.browserId = this.access.read(req);
+      if (!this.access.blocked.has(req.browserId)) {
+        req.network = await this.access.identify(req.socket.remoteAddress);
+        if (res.destroyed) return;
+      }
+      if (this.access.denied(req)) {
+        req.resume();
+        return send(404,'Not Found');
+      }
+      // The desktop connectivity probe has no browser cookie.
+      if (!req.browserId && url.pathname !== '/api/status' && url.pathname.startsWith('/api/')) {
+        req.resume();
+        return send(403,JSON.stringify({ok:false,error:'请允许本站 Cookie 后重新扫码。'}),'application/json');
+      }
+    }
     if (['GET', 'HEAD'].includes(req.method) && (url.pathname === '/' || url.pathname === '/r' || url.pathname.startsWith('/r/'))) {
       const supplied = url.pathname.startsWith('/r/')
         ? url.pathname.slice(3).replace(/\/$/, '') : (url.searchParams.get('code') || '').trim();
@@ -355,9 +377,10 @@ class ReceiveServer {
         return send(supplied ? 403 : 200, html, 'text/html; charset=utf-8');
       }
       if (req.method === 'GET') this.recordVisit(req, 'opened');
+      if (req.method === 'GET') this.access?.open(req,res);
       let bindings = [];
       try { bindings = this.getBindings() || []; } catch { bindings = []; }
-      return send(200, mobilePage(this.token, bindings, publicAreas(this.getAreas), this.getPricing()), 'text/html; charset=utf-8');
+      return send(200, mobilePage(this.token, bindings, publicAreas(this.getAreas), this.getPricing(), this.access?.cookie), 'text/html; charset=utf-8');
     }
     if (req.method === 'GET' && url.pathname === '/api/areas') {
       if (url.searchParams.get('token') !== this.token) return send(403,'连接已失效');
@@ -368,6 +391,7 @@ class ReceiveServer {
         this.recordVisit(req, 'expired');
         return send(403, '连接已失效');
       }
+      if (req.browserId) this.access?.touch(req.browserId,req);
       this.recordVisit(req, 'connected');
       return send(200, JSON.stringify({ ok: true, running: true, time: Date.now() }), 'application/json; charset=utf-8');
     }
@@ -435,8 +459,9 @@ class ReceiveServer {
 
   async receive(req, res, send) {
     const json = 'application/json; charset=utf-8';
-    const key = req.headers['x-order-id'];
-    const retryable = typeof key === 'string' && /^[a-f0-9]{32}$/.test(key);
+    const rawKey = req.headers['x-order-id'];
+    const key = (req.browserId || '') + ':' + rawKey;
+    const retryable = typeof rawKey === 'string' && /^[a-f0-9]{32}$/.test(rawKey);
     // A lost response can be retried without dispatching a second print order.
     if (retryable && this.receipts.has(key)) {
       req.resume();
@@ -456,7 +481,10 @@ class ReceiveServer {
       const order = await this.quote(files, contact);
       const publicFiles = files.map(({ id, name, pages, role }) => ({ id, name, pages, role }));
       const receipt = JSON.stringify({ ok: true, files: publicFiles, file: publicFiles[0], order, quote: order });
+      if (this.access?.denied(req)) throw Error('Not Found');
+      if (req.browserId) contact.browserId = req.browserId;
       await this.onFiles(files, contact, order);
+      this.access?.touch(req.browserId,req,order?.no);
       if (retryable) {
         this.receipts.set(key, receipt);
         if (this.receipts.size > 256) {
