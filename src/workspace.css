@@ -408,7 +408,10 @@
 .number-list .area-chips:empty{display:none}
 .number-list .tool-chip{white-space:normal}
 
-.stack-rate-select { flex:0 1 94px; min-width:56px; max-width:30%; background:var(--accent-wash); color:var(--accent-dark); padding:4px 5px; border:1px solid var(--accent-line); border-radius:9px; text-overflow:ellipsis; font-size:11px; cursor:pointer; }
+.stack-card-head { flex-wrap:wrap; row-gap:7px; }
+.stack-rate-row { order:10; flex:0 0 100%; min-width:0; display:flex; align-items:center; gap:6px; color:#687386; font-size:11px; }
+.stack-rate-row small { margin-left:auto; font-size:10px; }
+.stack-rate-select { flex:1; min-width:50px; max-width:150px; background:var(--accent-wash); color:var(--accent-dark); padding:4px 5px; border:1px solid var(--accent-line); border-radius:9px; text-overflow:ellipsis; font-size:11px; cursor:pointer; }
 .stack-rate-select:disabled { cursor:default; opacity:.8; }
 .detail-head-tools .scheme-inline .control { min-width:88px; max-width:130px; }
 .detail-head .detail-head-tools { flex-wrap:wrap; }

@@ -169,6 +169,8 @@ async function run() {
     await entry('新老板密码','987654');await entry('确认老板密码','987654');
     await field('[list=owner-questions]','测试问题');await entry('答案','测试答案');await entry('员工密码（可选）','1234');
     await press('保存');await click('.app-settings-modal .modal-close');
+    await snap('rate-cards');
+    assert.ok(await js("document.querySelector('.stack-card-head h3').clientWidth>72"));
     await field(card,'bulk');await entry('员工或老板密码','1234');await press('确认');await delay(400);
     assert.equal(await js('saved.stacks[0].schemeId'),'bulk');
     assert.ok(await js("saved.stacks[0].files[0].configId.startsWith('bulk')"));
@@ -187,7 +189,7 @@ async function run() {
     assert.ok(await js("document.querySelector('.detail-modal .error-version').textContent.includes('"+require('../package.json').version+"')"));
     await field('.detail-head [aria-label=价格方案]','default');await entry('员工或老板密码','1234');await press('确认');
     assert.equal(await js("document.querySelector('.detail-head [aria-label=价格方案]').value"),'default');
-    await snap('rates');
+    await delay(700);await snap('rates');
     console.log('Open pricing, custom recovery, employee isolation, owner re-lock, card and detail schemes passed');
     win.destroy();return;
   }

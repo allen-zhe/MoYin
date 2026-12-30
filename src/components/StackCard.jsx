@@ -70,13 +70,13 @@ export function StackCard({ stack, schemes=[], schemeId, schemeDisabled, onSchem
       <div className="stack-card-head">
         <span className="stack-index">{stack.manual ? <Layers2 size={15} /> : stack.source === 'receive' ? <Smartphone size={15} /> : <Clock3 size={15} />}</span>
         <h3 title={stack.title}>{stack.title || '未命名堆叠'}</h3>
-        {stack.browserId && <small title={"浏览器编号 "+stack.browserId}>终端 · {stack.browserId.slice(-6)}</small>}
-        {schemes.length>0&&!stack.archived&&<select className="stack-rate-select" aria-label="堆叠价格方案"
+
+        {schemes.length>0&&!stack.archived&&<label className="stack-rate-row" onDoubleClick={e=>e.stopPropagation()} onClick={e=>e.stopPropagation()}><span>价格方案</span><select className="stack-rate-select" aria-label="堆叠价格方案"
           title={schemeDisabled?'已打印或已出订单页，保留原方案':'仅切换本单价格方案'} value={schemeId} disabled={schemeDisabled||schemes.length<2}
           onClick={e=>e.stopPropagation()} onDoubleClick={e=>e.stopPropagation()} onKeyDown={e=>e.stopPropagation()}
           onChange={e=>onScheme(e.target.value)}>
           {schemes.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}
-        </select>}
+        </select>{stack.browserId&&<small title={"浏览器编号 "+stack.browserId}>终端 · {stack.browserId.slice(-6)}</small>}</label>}
         {printState !== 'empty' && <span className={'print-state ' + printState}>
           {printState === 'printed' ? '已打印' : printState === 'partial' ? '部分打印' : '未打印'}
         </span>}
