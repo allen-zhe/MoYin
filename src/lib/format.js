@@ -132,9 +132,10 @@ export function matchesSearch(stack, query) {
   const q = query.trim().toLowerCase();
   if (!q) return true;
   if (String(stack.receiveOrder?.no || '').toLowerCase().includes(q)) return true;
-  if (String(stack.id || '').toLowerCase().includes(q) || shortId(stack.id).toLowerCase().includes(q) || String(stack.phone || '').includes(q)) return true;
+  if (String(stack.id || '').toLowerCase().includes(q) || shortId(stack.id).toLowerCase().includes(q) || String(stack.delivery?.phone ?? stack.phone ?? '').includes(q)) return true;
   if (String(stack.title || '').toLowerCase().includes(q)) return true;
   if (String(stack.customer || '').toLowerCase().includes(q)) return true;
+  if ([stack.delivery?.address,stack.delivery?.method||(stack.delivery?.address?'配送':'到店自提')].some(v=>String(v||'').toLowerCase().includes(q)))return true;
   return (stack.files || []).some((f) => String(f.name || '').toLowerCase().includes(q));
 }
 

@@ -31,7 +31,7 @@ export function restoreOrder(stacks, id, time) {
 export function canAppendWatch(s, now) {
   return s.source === 'watch' && !s.watchClosed && !s.archived && !s.printedAt && !s.memberLinked &&
     s.frozenAmount == null && !s.settledAmount && (!s.payment || s.payment === 'none') &&
-    !s.customerId && (!s.customer || s.customer === '散客') &&
+    !s.customerId && !s.delivery && (!s.customer || s.customer === '散客') &&
     now >= (s.watchAddedAt ?? s.updatedAt) && now - (s.watchAddedAt ?? s.updatedAt) < 10 * 60 * 1000 && !(s.files || []).some((f) => f.printed > 0);
 }
 
@@ -41,13 +41,14 @@ export function customerFields(person) {
 }
 
 // 两个窗口都只传单次增删操作，不能用独立窗口启动时的旧名单覆盖主窗口。
-export function changeCustomer(state, target, { add, removeId, selection }) {
+export function changeCustomer(state, target, { add, edit, removeId, selection }) {
   let customers = state.customers || [];
   if (add) customers = [add, ...customers];
+  if (edit) customers = customers.map(c=>c.id===edit.id?edit:c);
   if (removeId) customers = customers.filter((c) => c.id !== removeId);
   if (!selection) return { ...state, customers };
-  if (target.quick) return { ...state, customers, quick: { ...state.quick, ...selection } };
-  const stacks = state.stacks.map((s) => s.id === target.stackId ? { ...s, ...selection } : s);
+  if (target.quick) return (state.quick?.count || state.quick?.amount) ? {...state,customers} : { ...state, customers, quick: { ...state.quick, ...selection } };
+  const stacks = state.stacks.map((s) => s.id === target.stackId && !s.archived ? { ...s, ...selection, updatedAt:Date.now() } : s);
   return { ...state, customers, stacks };
 }
 

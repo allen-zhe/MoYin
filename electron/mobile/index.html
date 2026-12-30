@@ -28,6 +28,7 @@
 <main>
 <fieldset id="editor">
   <section id="setup">
+    <div class="pricing-tools"><small id="estimateHint"></small><button type="button" id="priceList" hidden>价格表</button></div>
     <div id="drop" class="hero">
       <div id="intro">
         <!-- printer -->
@@ -82,18 +83,33 @@
     <h1>确认订单</h1>
     <article>
       <h2><svg><use href="#user"/></svg>取件信息</h2>
-      <label for="nickname">昵称</label>
-      <div class="nick"><input id="nickname" maxlength="20" placeholder="取件时使用" autocomplete="nickname"><button id="randNick" class="text">随机生成</button></div>
-      <label for="phone">手机号</label>
-      <input id="phone" type="tel" inputmode="tel" autocomplete="tel" maxlength="22" placeholder="请输入 11 位手机号">
+      <div class="segments" role="group" aria-label="取件方式">
+        <button type="button" id="pickup" aria-pressed="true">到店自提</button>
+        <button type="button" id="delivery" aria-pressed="false">配送</button>
+      </div>
+      <small id="areaHint" role="status"></small>
+      <div id="address" hidden>
+        <label for="area">配送小区</label>
+        <select id="area" autocomplete="off"></select>
+        <label id="buildingLabel" for="building">楼栋</label>
+        <select id="building" autocomplete="off"></select>
+        <div class="room-row">
+          <div id="unitField"><label for="unit"><span id="unitLabel">单元</span> <small>选填</small></label><select hidden id="unitList" aria-label="第二级地址"></select><input id="unit" autocomplete="off" maxlength="20" placeholder="如 2 单元"></div>
+          <div><label for="room">房号</label><input id="room" autocomplete="off" maxlength="24" placeholder="如 0802"></div>
+        </div>
+      </div>
+      <label for="customerName">姓名</label>
+      <input id="customerName" maxlength="40" placeholder="请输入姓名" autocomplete="off">
+      <label for="phone">联系电话 <small id="phoneHint">自提选填</small></label>
+      <input id="phone" type="tel" inputmode="tel" autocomplete="off" maxlength="22" placeholder="请输入 11 位手机号">
       <label for="note">给店员留言 <small>选填</small></label>
-      <textarea id="note" placeholder="例如，装订在左上角" rows="2" maxlength="120"></textarea>
+      <textarea id="note" autocomplete="off" placeholder="例如，装订在左上角" rows="2" maxlength="120"></textarea>
     </article>
     <article>
       <h2><svg><use href="#folder"/></svg>订单明细<small id="quantity"></small></h2>
       <div id="details"></div>
     </article>
-    <p class="privacy">提交后请到柜台确认费用，店员确认后打印。</p>
+    <p class="privacy" id="confirmHint">提交后请到柜台确认费用，店员确认后打印。</p>
   </section>
 </fieldset>
 
@@ -101,7 +117,7 @@
   <article class="ticket">
     <svg class="tick"><use href="#check"/></svg>
     <h1>柜台已收到订单</h1>
-    <p>请出示订单号，确认费用后由店员打印</p>
+    <p id="receiptHint">请出示订单号，确认费用后由店员打印</p>
     <strong id="orderNo"></strong>
     <div id="receipt"></div>
   </article>

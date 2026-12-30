@@ -22,7 +22,6 @@ function isImageExt(ext) {
   return IMAGE_EXT.has(value) || IMAGE_EXT.has(`.${value}`);
 }
 
-const NICKS = ['小墨', '云朵', '青柠', '阿印', '小鹿', '木木', '星野', '橙子', '纸飞机', '小满'];
 const PAPER_DEFAULT_DUPLEX = { A4: 'longEdge', A3: 'shortEdge' };
 
 function makeToken() {
@@ -124,11 +123,36 @@ function setSpec(file, spec) {
     : ['simplex', 'longEdge', 'shortEdge'].includes(spec.duplex) ? spec.duplex : PAPER_DEFAULT_DUPLEX[file.requestedPaper];
 }
 
-function readOrder(files, fields, bindings) {
-  const nickname = (fields.nickname || '').trim().slice(0, 20);
-  const phone = (fields.phone || '').replace(/\D/g, '');
-  if (!nickname) throw new Error('请填写昵称。');
-  if (!/^1\d{10}$/.test(phone)) throw new Error('手机号需要是 11 位数字。');
+// 手机共享的是门店名录，绝不从客户档案或已收订单反向推导地址。
+function publicAreas(getAreas) {
+  try {
+    return getAreas().map(({name,buildings,buildingLabel,unitLabel,unitMode,units})=>({
+      buildingLabel:typeof buildingLabel==='string'?buildingLabel:undefined,
+      unitLabel:typeof unitLabel==='string'?unitLabel:undefined,
+      unitMode:['none','free','list'].includes(unitMode)?unitMode:undefined,
+      units:unitMode==='list'&&Array.isArray(units)?units.filter(u=>typeof u==='string'):undefined,
+      name, buildings:buildings.filter(b=>typeof b==='string' && b.trim())
+    })).filter(a=>typeof a.name==='string' && a.name.trim() && a.buildings.length);
+  } catch { return []; }
+}
+
+function readDelivery(fields,areas) {
+  // 兼容升级前打开的自提页面。自提时丢弃所有隐藏的地址字段。
+  if (fields.fulfillment==null || fields.fulfillment==='pickup') return {method:'到店自提'};
+  if (fields.fulfillment!=='delivery') throw new Error('请重新选择取件方式。');
+  const area=areas.find(a=>a.name===fields.area);
+  if (!area || !area.buildings.includes(fields.building)) throw new Error('配送范围已更新，请重新选择小区和楼栋。');
+  const unit=(fields.unit||'').trim(), room=(fields.room||'').trim();
+  if(unit && (area.unitMode==='none'||(area.unitMode==='list'&&!area.units?.includes(unit))))throw new Error('地址选项已变化，请重新选择。');
+  if(!room || room.length>24 || unit.length>20 || /[\x00-\x1f\x7f]/.test(unit+room))throw new Error('请检查单元和房号。');
+  return {method:'配送',area:area.name,building:fields.building,unit,room};
+}
+
+function readOrder(files, fields, bindings,areas) {
+  const name = (fields.name ?? fields.nickname ?? '').trim().slice(0, 40);
+  const phone = (fields.phone || '').replace(/[\s()-]/g,'').replace(/^(?:\+86|0086)/,'');
+  if (!name) throw new Error('请填写姓名。');
+  if ((fields.fulfillment!=='pickup'||fields.phone?.trim()) && !/^1\d{10}$/.test(phone)) throw new Error('手机号需要是 11 位数字。');
   const copies = Math.max(1, Math.min(99, Math.floor(Number(fields.copies)) || 1));
   const collate = copies < 2 || !['false', '0', 'off'].includes(String(fields.collate).toLowerCase());
   const binding = fields.binding ? JSON.parse(fields.binding) : null;
@@ -146,14 +170,23 @@ function readOrder(files, fields, bindings) {
     throw new Error('请确认装订方式支持上传一份封面。');
   }
   return {
-    nickname, phone, copies, collate, binding, note: (fields.note || '').trim().slice(0, 120),
+    name, ...(fields.name==null?{nickname:name}:{}), phone, delivery:readDelivery(fields,areas), copies, collate, binding, note: (fields.note || '').trim().slice(0, 120),
     paper: first.requestedPaper, color: first.requestedColor, duplex: first.requestedDuplex,
   };
 }
 
-function mobilePage(token, bindings) {
+// 仅下发当前方案的公开计价字段，不传客户资料、成本或打印机配置。
+function mobilePage(token, bindings, areas=[], state={}) {
+  const autoQuote = state.settings?.mobileAutoQuote !== false;
+  const scheme = state.schemes?.find(s => s.id === state.activeSchemeId) || state.schemes?.[0];
+  const prices = state.settings?.mobilePriceList === false ? null : (scheme?.items || []).map(item => ({
+    name:item.name, unit:item.unit || '面', price:Number(item.price)||0, mode:item.priceMode,
+    tiers:(item.tiers||[]).map(({qty,price})=>({qty,price})),
+    discount:item.amountDiscount?.enabled ? { threshold:item.amountDiscount.threshold, rate:item.amountDiscount.rate } : null,
+  }));
+  if (!prices) bindings = bindings.map(({price,options,...b})=>({...b,options:options?.map(({price,...o})=>o)}));
   const asset = (name) => fs.readFileSync(path.join(__dirname, 'mobile', name), 'utf8');
-  const config = { token, bindings, nicks: NICKS, paperDefault: PAPER_DEFAULT_DUPLEX,
+  const config = { prices, autoQuote, token, bindings, areas, paperDefault: PAPER_DEFAULT_DUPLEX,
     extensions: [...ALLOWED_EXT], images: [...IMAGE_EXT], maxFiles: MAX_FILES, maxBytes: MAX_BYTES };
   return asset('index.html')
     .replace('/* styles */', () => asset('style.css'))
@@ -163,11 +196,14 @@ function mobilePage(token, bindings) {
 }
 
 class ReceiveServer {
-  constructor({ onFiles, onLog, resolveDir, quote, getBindings, quoteCart } = {}) {
+  constructor({ onFiles, onLog, resolveDir, quote, getBindings, getAreas, getPricing, quoteCart } = {}) {
     this.onFiles = onFiles || (() => {});
     this.onLog = onLog || (() => {});
     this.resolveDir = resolveDir || (() => '');
     this.quote = quote || (async () => null);
+    this.getPricing = getPricing || (()=>({}));
+    this.allowQuote = () => this.getPricing().settings?.mobileAutoQuote !== false;
+    this.getAreas = getAreas || (()=>[]);
     this.getBindings = getBindings || (() => []);
     this.quoteCart = quoteCart || (async () => null);
     this.server = null;
@@ -321,7 +357,11 @@ class ReceiveServer {
       if (req.method === 'GET') this.recordVisit(req, 'opened');
       let bindings = [];
       try { bindings = this.getBindings() || []; } catch { bindings = []; }
-      return send(200, mobilePage(this.token, bindings), 'text/html; charset=utf-8');
+      return send(200, mobilePage(this.token, bindings, publicAreas(this.getAreas), this.getPricing()), 'text/html; charset=utf-8');
+    }
+    if (req.method === 'GET' && url.pathname === '/api/areas') {
+      if (url.searchParams.get('token') !== this.token) return send(403,'连接已失效');
+      return send(200,JSON.stringify(publicAreas(this.getAreas)),'application/json; charset=utf-8');
     }
     if (req.method === 'GET' && url.pathname === '/api/status') {
       if (url.searchParams.get('token') !== this.token) {
@@ -336,6 +376,10 @@ class ReceiveServer {
         return send(403, JSON.stringify({ ok: false, error: '连接码已失效，请重新扫码。' }), 'application/json; charset=utf-8');
       }
       return this.receive(req, res, send);
+    }
+    if (['/api/estimate','/api/quote'].includes(url.pathname) && !this.allowQuote()) {
+      req.resume();
+      return send(403, JSON.stringify({ok:false,error:'商家已关闭自动报价，请刷新页面。'}), 'application/json');
     }
     if (req.method === 'POST' && url.pathname === '/api/estimate') {
       if (url.searchParams.get('token') !== this.token) {
@@ -362,6 +406,13 @@ class ReceiveServer {
       return undefined;
     }
     return send(404, 'Not found');
+  }
+
+  // 重试也按当前设置过滤，柜台收到的订单保留完整金额。
+  publicReceipt(receipt) {
+    if (this.allowQuote()) return receipt;
+    const {files,file,order} = JSON.parse(receipt);
+    return JSON.stringify({ok:true,files,file,order:{no:order.no,note:order.note}});
   }
 
   async estimate(req, res, send) {
@@ -391,7 +442,7 @@ class ReceiveServer {
       req.resume();
       const cached = this.receipts.get(key);
       if (!cached) return send(409, JSON.stringify({ ok: false, error: '订单仍在处理中，请稍后重试。' }), json);
-      return send(200, cached, json);
+      return send(200, this.publicReceipt(cached), json);
     }
     if (retryable) this.receipts.set(key, null);
     let files = [];
@@ -401,7 +452,7 @@ class ReceiveServer {
       fs.mkdirSync(dir, { recursive: true });
       const batch = await readFiles(req, dir, MAX_FILES + 1);
       files = batch.files;
-      const contact = readOrder(files, batch.fields, this.getBindings());
+      const contact = readOrder(files, batch.fields, this.getBindings(),publicAreas(this.getAreas));
       const order = await this.quote(files, contact);
       const publicFiles = files.map(({ id, name, pages, role }) => ({ id, name, pages, role }));
       const receipt = JSON.stringify({ ok: true, files: publicFiles, file: publicFiles[0], order, quote: order });
@@ -414,7 +465,7 @@ class ReceiveServer {
           }
         }
       }
-      send(200, receipt, json);
+      send(200, this.publicReceipt(receipt), json);
     } catch (err) {
       if (retryable) this.receipts.delete(key);
       cleanFiles(files);

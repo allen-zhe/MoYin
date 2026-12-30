@@ -15,7 +15,9 @@ app.disableHardwareAcceleration();
 const state = createDefaultState();
 const orders = [];
 const receiver = new ReceiveServer({
+  getPricing:()=>state,
   resolveDir: () => root,
+  getAreas:()=>[{name:'云栖花园',buildings:['1栋','2栋'],unitMode:'none'},{name:'湖滨新城',buildings:['3栋'],unitMode:'list',units:['东单元','西单元']}],
   getBindings: () => state.settings.bindings,
   quoteCart: (payload) => quoteCart(state, payload),
   quote: (files, contact) => {
@@ -36,7 +38,7 @@ async function run() {
   const wc = win.webContents;
   const errors = [];
   wc.on('console-message', (_, level, msg) => { if (level >= 3) errors.push(msg); });
-  const js = (code) => wc.executeJavaScript(code);
+  const js = (code) => wc.executeJavaScript(code).catch(e=>{console.error(code.slice(0,100));throw e});
   const click = (id) => js('document.getElementById(' + JSON.stringify(id) + ').click()');
   const snap = async (name) => {
     await wc.insertCSS('::-webkit-scrollbar { width: 0; height: 0 }');
@@ -61,6 +63,29 @@ async function run() {
   assert.ok(await js("document.getElementById('pick') !== null"));
   assert.match(await js("document.querySelector('.privacy').textContent"), /HTTP 明文/);
   await snap('01-home');
+  const home = wc.getURL();
+  for (const list of [false,true]) for (const auto of [false,true]) {
+    state.settings.mobilePriceList = list;
+    state.settings.mobileAutoQuote = auto;
+    await win.loadURL(home);
+    assert.equal(await js("!$('priceList').hidden && !!config.prices?.length"),list);
+    if (list) {
+      await click('priceList');
+      assert.match(await js("$('sheetContent').textContent"),/¥/);
+      await click('closeSheet');
+    }
+    await js("addFiles([new File(['test'],'sample.pdf')])");
+    await delay(900);
+    assert.equal(await js("!!quote && $('price').textContent.includes('¥')"),auto);
+    if (!auto) {
+      assert.equal(await js("fetch(api('quote'),{method:'POST',body:'{}'}).then(r=>r.status)"),403);
+      await click('next');
+      await js("$('customerName').value='测试';submit()");
+      assert.equal(await js("finished && !$('receipt').textContent.includes('¥')"),true);
+      assert.ok(orders.pop().order.total>0);
+    }
+  }
+  await win.loadURL(home);
   await js(`
     const doc = new File(['PDF'], '毕业论文（终稿）.pdf', {type:'application/pdf'});
     const img = new File(['text'], '报名材料.docx');
@@ -89,13 +114,26 @@ async function run() {
   await click('next');
   await click('uploadBtn');
   assert.equal(orders.length, 0);
-  await js("$('nickname').value='小墨'; $('phone').value='13800138000'; $('note').value='请在左侧装订'; message(); window.scrollTo(0,0)");
+  await js("$('customerName').value='小墨'; $('phone').value='13800138000'; $('note').value='请在左侧装订'; message(); window.scrollTo(0,0)");
   await js('showQuote()');
   await click('closeSheet');
+  assert.equal(await js("!!document.getElementById('randNick')"),false);
+  await click('delivery');
+  await js("$('area').value='云栖花园';chooseArea()");
+  assert.equal(await js("$('unitField').hidden"),true);
+  await click('uploadBtn');
+  assert.equal(orders.length,0);
+  await js("$('area').value='云栖花园';chooseArea();$('building').value='2栋';$('room').value='0901';$('area').value='湖滨新城';chooseArea()");
+  assert.equal(await js("$('room').value+$('building').value"),'');
+  assert.equal(await js("$('unitList').hidden"),false);
+  await js("$('building').value='3栋';$('unitList').value='东单元';$('unitList').onchange();$('room').value='0802';message();window.scrollTo(0,0)");
   await snap('05-confirm');
   await js('Promise.all([submit(),submit()])');
   assert.equal(orders.length, 1);
   const { contact, files, order } = orders[0];
+  assert.equal(contact.name,'小墨');
+  assert.equal(contact.delivery.room,'0802');
+  assert.equal(await js("$('phone').value+$('room').value"),'');
   assert.equal(contact.note, '请在左侧装订');
   assert.equal(order.binding.price, 24);
   assert.equal(order.collate, false);
@@ -112,6 +150,7 @@ async function run() {
     await js("addFiles([new File(['a'], '一'.repeat(80)+'.pdf'), new File(['b'], 'test.txt')]); syncCopies(3); render()");
     await snap('cart-' + width);
     await click('next');
+    await click('delivery');
     await snap('confirm-' + width);
   }
   // Replay the same order through the built renderer with simulated IPC, without opening the installed application.
@@ -125,6 +164,9 @@ async function run() {
   state.settings.deleteAfterScan = true;
   state.settings.autoPayment = true;
   state.settings.pdfDpi = 150;
+  state.settings.printerList={pdfCheck:true,defaultName:'test-printer',devices:[{
+    name:'test-printer',alias:'测试打印机',enabled:true,papers:['A3','A4'],duplexPapers:['A3','A4'],color:true
+  }]};
   for (const item of state.schemes[0].items) item.printer = '__moprint_pdf__';
   const { PDFDocument, rgb } = require('pdf-lib');
   const doc = await PDFDocument.create();
@@ -183,11 +225,20 @@ async function run() {
   assert.ok(await js('document.body.textContent.includes(' + JSON.stringify(order.no) + ')'), await js('document.body.innerText.slice(0,350)'));
   await js("document.querySelector('.stack-card').dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))");
   await delay(300);
+  assert.equal(await js("window.saved.stacks.find(s=>s.source==='receive').delivery.address"),'湖滨新城 3栋 东单元 0802');
   assert.ok(await js("document.querySelector('.phone-order').textContent.includes('请在左侧装订')"));
   assert.equal(await js("document.querySelectorAll('.detail-file.selected').length"), 2);
   assert.equal(await js("document.querySelector('.copies-field input').value"), '2');
   await delay(2400);
   await snap('07-desktop');
+  await js("[...document.querySelectorAll('.tool-chip')].find(el=>el.textContent.includes('所选订单页')).click()");
+  await delay(650);
+  const sheet=await js("document.querySelector('.ticket-preview iframe').srcdoc");
+  assert.ok(sheet.includes('湖滨新城 3栋 东单元 0802') && sheet.includes('138****8000') && !sheet.includes('13800138000'));
+  await snap('07-delivery-sheet');
+  await js("document.querySelector('.label-settings-modal .modal-close').click()");
+  await delay(200);
+  console.log('Mobile delivery to workbench and masked order sheet passed');
   await js("document.querySelectorAll('.spec-groups button')[1].click()");
   await delay(120);
   assert.equal(await js("document.querySelectorAll('.detail-file.selected').length"), 1);
@@ -197,8 +248,9 @@ async function run() {
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(rangeField, '1，3-4');
     rangeField.dispatchEvent(new Event('input', { bubbles: true }))`);
   await delay(100);
-  await js("document.querySelector('.primary-print-btn').click()");
+  await js("document.querySelector('.primary-print-btn:not(.plan-print)').click()");
   for (let i = 0; i < 50 && !await js('!!window.pdfJob'); i++) await delay(150);
+  if(!await js('!!window.pdfJob')) console.log(await js('document.body.innerText.slice(-400)'));
   assert.deepEqual(await js('window.pdfJob'), { copies: 2, collate: false, pages: 3 });
   await delay(800);
   assert.ok(await js("window.saved.tasks[0].preview && window.saved.tasks[0].state === 'done'"));
@@ -208,7 +260,7 @@ async function run() {
     selector.value = 'test-printer';
     selector.dispatchEvent(new Event('change', { bubbles: true }))`);
   await delay(120);
-  await js("document.querySelector('.primary-print-btn').click()");
+  await js("document.querySelector('.primary-print-btn:not(.plan-print)').click()");
   for (let i = 0; i < 60 && !await js('!!window.saved.stacks[0].output'); i++) await delay(150);
   assert.deepEqual(await js('window.saved.stacks[0].output'), { pages: 6, sheets: 4, estimated: false });
   assert.ok(await js("!window.trashCalled && !window.saved.payments.length && window.saved.stacks[0].payment === 'unpaid'"));
@@ -266,6 +318,7 @@ async function run() {
     customerField.dispatchEvent(new Event('input', { bubbles: true }))`);
   await delay(150);
   await press('.customer-dialog .btn-primary');
+  await press('.customer-dialog .btn-primary');
   assert.ok(await js("document.querySelector('.quick-customer').textContent.includes('远山设计')"));
   await js('window.quickPrinted({ amount: 2.5, count: 1, items: [] })');
   await delay(120);
@@ -286,7 +339,7 @@ async function run() {
   await delay(500);
   assert.equal(await js("window.saved.stacks[0].title"), '自动整理 1');
   await press('.scope-tabs button:nth-child(2)');
-  await press('.archive-restore');
+  await js("[...document.querySelectorAll('.archive-row')].find(row=>row.textContent.includes('远山设计')).querySelector('.archive-restore').click()");
   await delay(450);
   assert.ok(await js("window.saved.stacks.some(s => s.customer === '远山设计' && !s.archived && s.title === '堆叠2')"));
   await js("document.querySelectorAll('.stack-card .archive-restore').forEach(b => b.click())");
@@ -310,7 +363,8 @@ async function run() {
   await delay(500);
   assert.ok(await js("document.querySelector('.archive-row .collect-due')?.textContent.includes('2.50')"));
   await snap('archive');
-  await press('.status-tabs:not(.scope-tabs) button:nth-child(2)');
+  await js("[...document.querySelectorAll('.toolbar .status-tabs button')].find(b=>b.textContent.startsWith('待收款')).click()");
+  await delay(180);
   assert.equal(await js("document.querySelectorAll('.archive-row').length"), 1);
   await press('.archive-row .collect-due');
   await delay(500);
@@ -323,7 +377,7 @@ async function run() {
   assert.equal(await js("document.querySelectorAll('.archive-row').length"), 1);
   await press('.soft-btn[title*=纸质取件]');
   await snap('pickup');
-  assert.ok(await js("document.querySelector('.label-settings-modal').textContent.includes('手机传输')"));
+  assert.ok(await js("document.querySelector('.label-settings-modal').textContent.includes('订单页')"));
   win.setContentSize(420, 640);
   await win.loadURL(require('node:url').pathToFileURL(desktop).href + '?detached=1#quick');
   await delay(700);

@@ -1,3 +1,4 @@
+import { fulfillment } from '../lib/delivery.js';
 import { useEffect, useMemo, useState } from 'react';
 import {
   X, Printer, FolderOpen, Tags, Tag, ChevronDown, FileText, Check, Scissors, LayoutGrid, GripVertical,
@@ -17,7 +18,7 @@ import {
 
 export function StackDetail({
   stack, items, printers, settings, onPlan, onFileConfig, onClose, onPrint, onPrintLabel, onUpdateStack,
-  onUpdateItem, onReveal, onRemoveFile, onAddFiles, onArchive, onCustomer, onOpenQueue, onOpenPreferences, onOpenImposition, onDropPaths, onReorderItems, onReorderFiles, onMarkPaid, notify,
+  onUpdateItem, onReveal, onRemoveFile, onAddFiles, onArchive, onCustomer, onDelivery, onOpenQueue, onOpenPreferences, onOpenImposition, onDropPaths, onReorderItems, onReorderFiles, onMarkPaid, notify,
 }) {
   const order = stack.receiveOrder;
   const printable = (stack.files || []).filter((f) => f.role !== 'cover');
@@ -143,7 +144,7 @@ export function StackDetail({
         <header className="detail-head">
           <div className="detail-title-wrap">
             <div>
-              <h2>{stack.title} <button className="customer-link" onClick={onCustomer} title="选择客户">{stack.customer || '散客'} ▾</button></h2>
+              <h2>{stack.title} <button className="customer-link" disabled={stack.archived} onClick={onCustomer} title="选择客户">{stack.customer || '散客'} ▾</button> <button className="customer-link" onClick={onDelivery} disabled={stack.archived} title={stack.delivery?.address||'本单取件方式'}>{fulfillment(stack.delivery)} ▾</button></h2>
               <p>
                 {stack.files?.length || 0} 个文件 · {formatBytes((stack.files || []).reduce((s, f) => s + (f.size || 0), 0))}
                 <span className="dot-sep">·</span>
@@ -189,7 +190,8 @@ export function StackDetail({
             {order.copies && <span>{order.copies} 份{order.copies > 1 ? (order.collate ? ' · 逐份' : ' · 逐页') : ''}</span>}
             {order.binding && <span>{[order.binding.name, order.binding.optionName].filter(Boolean).join(' · ')}（装订费 {money(order.binding.price)}，柜台另计）</span>}
             {order.estimated && <span>部分页数为估算，请核对</span>}
-            {order.note && <strong>留言　{order.note}</strong>}
+            {stack.delivery?.address&&<span>配送 · {stack.delivery.address}</span>}
+            {(stack.delivery?.note??order.note) && <strong>留言　{stack.delivery?.note??order.note}</strong>}
           </div>
         )}
         <div className="detail-items">
@@ -383,7 +385,7 @@ export function StackDetail({
               )}
               {item ? <span className="summary-config">· {item.name} · {printerFor(printers,item.printer)?.displayName || '请重新选择打印机'}</span> : null}
               </>}
-              {stack.phone ? <span className="summary-config">· 手机 {stack.phone}</span> : null}
+              {(stack.delivery?.phone??stack.phone) && <span className="summary-config">· 手机 {stack.delivery?.phone??stack.phone}</span>}
               {stack.quoteAmount != null ? <span className="summary-config">· 手机整单预估 {money(stack.quoteAmount)}</span> : null}
               {stack.coverage ? <span className="summary-config">· 覆盖率 {(stack.coverage * 100).toFixed(1)}%</span> : null}
             </div>

@@ -35,7 +35,7 @@ h2 small { margin-left: auto; }
   background: linear-gradient(110deg, #fa762b, #eb510d); color: white; font-size: 16px;
   min-height: 48px; border-radius: 15px; padding: 0 19px; box-shadow: 0 4px 10px #e8561221;
 }
-header, .brand, .bar, .row, .alternates, .file, .line, .nick, #cover { display: flex; align-items: center; justify-content: space-between; }
+header, .brand, .bar, .row, .alternates, .file, .line, #cover { display: flex; align-items: center; justify-content: space-between; }
 header { height: 68px; }
 .brand { font-size: 20px; font-weight: 750; gap: 8px; }
 .brand span { color: #83796e; font-size: 14px; letter-spacing: -.4px; font-weight: 500; margin-left: -3px; }
@@ -103,8 +103,6 @@ select + select { margin-top: 9px; }
 #review label { display: block; margin: 13px 0 7px; font-size: 14px; }
 #review input, textarea { scroll-margin-block: 100px 155px; }
 textarea { display: block; resize: vertical; }
-.nick { gap: 8px; }
-.nick button { flex: none; padding: 0 12px; background: var(--soft); border-radius: 12px; }
 .line { gap: 14px; padding: 11px 0; font-size: 14px; border-bottom: 1px solid var(--line); }
 .line span { overflow-wrap: anywhere; text-align: left; }
 .line b { flex: none; }
@@ -143,3 +141,15 @@ dialog::backdrop { background: #21170960; }
   dialog { margin: auto; border-radius: 22px; }
   #printer { right: 4%; }
 }
+
+#areaHint:not(:empty){display:block;margin-top:9px;line-height:1.6;color:var(--muted)}
+#address select{max-width:100%;text-overflow:ellipsis;scroll-margin-block:90px 150px}
+.room-row{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.room-row>div{min-width:0}
+#delivery:disabled{opacity:.48}
+
+.room-row.single{grid-template-columns:1fr}
+
+.pricing-tools{display:flex;align-items:center;gap:12px;color:#625d59;font-size:15px;line-height:1.5}
+.pricing-tools:not(:has(button[hidden])) , .pricing-tools:has(small:not(:empty)){margin-bottom:12px}
+#priceList{margin-left:auto;flex:none;padding:9px 16px;border-radius:18px;background:#ffebde;color:#933600;font-weight:600}

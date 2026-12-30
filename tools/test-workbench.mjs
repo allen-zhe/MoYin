@@ -113,3 +113,48 @@ try {
   assert.deepEqual(undoCloseAll(closeAll([newer,archived,older],batch),batch),[newer,archived,older]);
 }
 console.log('Workbench tests passed.');
+
+const home={method:'配送',area:'示例小区',building:'1栋',room:'0802',address:'示例小区 1栋 0802'};
+const savedCustomer={...person,delivery:home};
+const deliveryState=changeCustomer(legacy,{stackId:'ac'},{add:savedCustomer,selection:{...customerFields(person),delivery:{...home}}});
+const edited=changeCustomer(deliveryState,{}, {edit:{...savedCustomer,delivery:{...home,room:'0901'}}});
+assert.equal(edited.stacks[1].delivery.room,'0802');
+assert.equal(edited.customers[0].delivery.room,'0901');
+assert.equal(changeCustomer(edited,{}, {removeId:person.id}).stacks[1].delivery.room,'0802');
+assert.equal(changeCustomer(edited,{stackId:'old'},{selection:{delivery:home}}).stacks[0].delivery,undefined);
+assert.equal(canAppendWatch({...watch,delivery:home},101),false);
+assert.equal(clearedQuick({...quick,delivery:home}).delivery,undefined);
+assert.deepEqual(normalizeState({}).settings.deliveryAreas,[]);
+const persisted=normalizeState(JSON.parse(JSON.stringify({...deliveryState,settings:{deliveryAreas:[{name:home.area,buildings:['1栋']}]}})));
+assert.equal(persisted.settings.deliveryAreas[0].buildings[0],'1栋');
+assert.equal(persisted.stacks[1].delivery.room,'0802');
+console.log('Delivery isolation, old data, archive, quick reset and persistence passed');
+
+const integration = await build({
+  stdin:{contents:"export * from './src/lib/delivery.js';export * from './src/lib/erp.js';",resolveDir:process.cwd()},
+  platform:'node',format:'esm',bundle:true,write:false,
+});
+const {rangeNames,addNames,createErpAdapter,forOrder,orderDraft}=await import('data:text/javascript;base64,'+Buffer.from(integration.outputFiles[0].contents).toString('base64'));
+assert.deepEqual(rangeNames('01','03','幢'),['01幢','02幢','03幢']);
+assert.deepEqual(addNames(['1单元'],rangeNames('1','3','单元').join('、')),['1单元','2单元','3单元']);
+for(const [a,b] of [['','1'],['2','1'],['1','501'],['1.5','2']])assert.equal(rangeNames(a,b,'栋').length,0);
+const record={id:'c1',name:'示例客户',member:true,delivery:{...home,phone:'13000000000',note:'仅限本机'}};
+const local=orderDraft(record,{delivery:{code:'ABC',note:'旧单信息'}});
+assert.equal(local.code,'ABC');
+assert.equal(local.note,'');
+assert.equal(forOrder({...local,method:'到店自提'}).address,undefined);
+const calls=[];
+globalThis.window={cloudPrint:{erpRequest:async job=>{calls.push(job);return {ok:true}}}};
+assert.ok((await createErpAdapter().upsertCustomer(record)).skipped);
+assert.equal(calls.length,0);
+const erp=createErpAdapter({erpEnabled:true,erpEndpoint:'https://example.invalid'});
+await erp.upsertCustomer(record);
+assert.deepEqual(calls[0].body,{id:'c1',name:'示例客户',member:true});
+await erp.upsertCustomer(record,{includeContact:true});
+assert.equal(calls[1].body.delivery.room,'0802');
+assert.equal(calls[1].body.delivery.note,undefined);
+assert.equal(calls[1].url,'https://example.invalid/moprint/customers/upsert');
+assert.equal((await createErpAdapter({erpEnabled:true,erpEndpoint:'http://example.invalid'}).upsertCustomer(record,{includeContact:true})).ok,false);
+assert.equal(calls.length,2);
+delete globalThis.window;
+console.log('Range, contact privacy, and ERP mock integration passed');

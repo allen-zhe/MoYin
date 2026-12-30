@@ -1,3 +1,4 @@
+import {forOrder} from './delivery.js';
 import { uid } from './format.js';
 
 // One multipart submission belongs to one customer, irrespective of upload time.
@@ -10,10 +11,12 @@ export function addPhoneOrder(state, files, contact, order, id = uid('s_')) {
   const date = new Date(now);
   const pad = (n) => String(n).padStart(2, '0');
   const dateLabel = [date.getFullYear(), pad(date.getMonth() + 1), pad(date.getDate())].join('-');
-  const who = [contact?.nickname, contact?.phone].filter(Boolean).join(' ') || '手机传输';
+  const who = contact?.name || contact?.nickname || '手机传输';
   const scheme = state.schemes.find((s) => s.id === state.activeSchemeId) || state.schemes[0];
   const stack = {
-    id, title: who + ' ' + dateLabel, customer: contact?.nickname || '散客', phone: contact?.phone || '',
+    id, title: who + ' ' + dateLabel, customer: contact?.name || contact?.nickname || '散客', phone: contact?.phone || '',
+    // 只在店内保留该单的地址，离线恢复也使用提交时的快照。
+    delivery:contact?.delivery?forOrder({...contact.delivery,phone:contact.phone,note:order?.note??contact.note}):undefined,
     folder: String(fresh[0].path || '').replace(/[\\/][^\\/]+$/, ''), files: fresh, source: 'receive',
     manual: false, createdAt: now, updatedAt: now, archived: false, payment: 'none',
     itemId: order?.itemId || scheme?.items?.[0]?.id || '',

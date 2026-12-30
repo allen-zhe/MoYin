@@ -204,6 +204,12 @@ export function AppSettings({ open, settings, receive, initialAnchor, priceUnloc
               <Row label="启用手机传输" hint="支持同一 Wi-Fi 或电脑连接手机热点">
                 <Toggle checked={settings.receiveEnabled} onChange={(v) => update({ receiveEnabled: v })} label="启用手机传输" />
               </Row>
+              <Row label="显示手机价格表" hint="顾客无需选文件即可查看当前方案和装订价格。修改后刷新手机页生效。">
+                <Toggle checked={settings.mobilePriceList !== false} onChange={(v) => update({ mobilePriceList: v })} label="显示手机价格表" />
+              </Row>
+              <Row label="手机自动报价" hint="选择文档后临时传至柜台读取页数，自动显示预估费用。关闭不影响柜台计价。">
+                <Toggle checked={settings.mobileAutoQuote !== false} onChange={(v) => update({ mobileAutoQuote: v })} label="手机自动报价" />
+              </Row>
               <Row label="服务端口" hint="如果端口被占用会自动顺延；修改后到二维码页点“刷新地址”">
                 <input className="control input small-input" type="number" min="1024" max="65535" value={settings.receivePort} onChange={(e) => update({ receivePort: Math.max(1024, Math.min(65535, Number(e.target.value) || 18666)) })} />
               </Row>
@@ -318,7 +324,7 @@ export function AppSettings({ open, settings, receive, initialAnchor, priceUnloc
           {anchor === 'erp' ? (
             <>
               <h4><PlugZap size={15} /> ERP 接入（预留）</h4>
-              <p className="settings-callout">这里保留标准的 ERP 适配层：订单、客户、收款、退款都通过统一接口发送。当前版本不连接任何第三方云端，未配置时不会联网。</p>
+              <p className="settings-callout">客户档案默认仅保存在本机。启用 ERP 后订单可包含客户姓名和文件名，客户电话和配送地址不会自动上传。</p>
               <Row label="启用 ERP 同步" hint="启用后，打印完成与收款会尝试推送到下方接口"><Toggle checked={!!settings.erpEnabled} onChange={(v) => update({ erpEnabled: v })} label="启用 ERP 同步" /></Row>
               <Row label="接口地址" hint="例如 https://erp.example.com/api/moprint">
                 <input className="control input erp-url-input" value={settings.erpEndpoint || ''} onChange={(e) => update({ erpEndpoint: e.target.value })} placeholder="https://" />
@@ -328,7 +334,7 @@ export function AppSettings({ open, settings, receive, initialAnchor, priceUnloc
               </Row>
               <Row label="自动同步收款" hint="收款、退款时同时推送流水"><Toggle checked={!!settings.erpAutoSync} onChange={(v) => update({ erpAutoSync: v })} label="自动同步收款" /></Row>
               <div className="settings-callout">
-                适配器位置：<code>src/lib/erp.js</code>。后续接入 ERP 时只需实现 <code>pushOrder / pushPayment / fetchCustomer</code> 三个方法，不需要改打印主流程。
+                适配器位置：<code>src/lib/erp.js</code>。客户查询与档案写入接口为 <code>fetchCustomer / upsertCustomer</code>，需单独对接。
               </div>
             </>
           ) : null}

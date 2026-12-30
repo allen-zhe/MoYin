@@ -33,7 +33,7 @@ export function sheetData(stack, item, settings) {
     rowFor(f,item,f.requestedCopies || 1,filePages(f)));
   const details = stack.delivery || {};
   return {...data,estimated:stack.estimated,hideCustomer:settings.labelFields?.contact===false,hideAmount:settings.labelFields?.amount===false,rows,short:details.code || data.short,phone:details.phone ?? stack.phone ?? '',
-    address:details.address || '',method:details.method || '自取',note:details.note ?? stack.receiveOrder?.note ?? '',
+    address:details.address || '',method:details.method || (details.address?'配送':'到店自提'),note:details.note ?? stack.receiveOrder?.note ?? '',
     fileCount:rows.length,files:rows.slice(0,4).map(r=>r.name),
     pages:rows.reduce((n,r)=>n+r.pages*r.copies,0),sheets:rows.reduce((n,r)=>n+r.sheets,0)};
 }

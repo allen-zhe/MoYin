@@ -1,3 +1,4 @@
+import { matchesDelivery } from './lib/delivery.js';
 import { storePrinters, saveDevices, resolveDevices } from './lib/devices.js';
 import { PrinterManager } from './components/PrinterManager.jsx';
 import { flushSync } from 'react-dom';
@@ -65,6 +66,7 @@ export function MainApp() {
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState('all');
   const [sort, setSort] = useState('time');
+  const [deliveryFilter,setDeliveryFilter]=useState('');
   const [range, setRange] = useState('all');
   const [scope, setScope] = useState('active');
   const [quickOpen, setQuickOpen] = useState(true);
@@ -109,13 +111,17 @@ export function MainApp() {
 
   useEffect(() => { stateRef.current = state; }, [state]);
 
+  useEffect(()=>{
+    if(customerPrompt?.stackId && !state?.stacks.some(s=>s.id===customerPrompt.stackId&&!s.archived)) setCustomerPrompt(null);
+  },[customerPrompt,state?.stacks]);
+
   function applyCustomerChange(target, change) {
     setState((prev) => prev && changeCustomer(prev, target, change));
   }
 
   useEffect(() => {
-    if (quickDetached && state) window.cloudPrint.syncQuick?.({ quick: state.quick, customers: state.customers, devices:printers, schemes:state.schemes, activeId:state.activeSchemeId, accent });
-  }, [quickDetached, state?.quick, state?.customers, printers, state?.schemes,state?.activeSchemeId,accent]);
+    if (quickDetached && state) window.cloudPrint.syncQuick?.({ quick: state.quick, customers: state.customers, areas:state.settings.deliveryAreas, devices:printers, schemes:state.schemes, activeId:state.activeSchemeId, accent });
+  }, [quickDetached, state?.quick, state?.customers, state?.settings.deliveryAreas, printers, state?.schemes,state?.activeSchemeId,accent]);
 
   const notify = useCallback((message, type = 'info') => {
     const id = uid('toast_');
@@ -298,7 +304,7 @@ export function MainApp() {
     offs.push(window.cloudPrint.onQuickCustomer?.((change) => applyCustomerChange({ quick: true }, change)));
     offs.push(window.cloudPrint.onQuickReady?.(() => {
       const current = stateRef.current;
-      if (current) window.cloudPrint.syncQuick?.({ quick: current.quick, customers: current.customers, devices:printersRef.current,schemes:current.schemes,activeId:current.activeSchemeId, accent: activeAccent(current.settings) });
+      if (current) window.cloudPrint.syncQuick?.({ quick: current.quick, customers: current.customers, areas:current.settings.deliveryAreas, devices:printersRef.current,schemes:current.schemes,activeId:current.activeSchemeId, accent: activeAccent(current.settings) });
     }));
     offs.push(window.cloudPrint.onQuickPrinted((payload) => {
       setState((prev) => prev ? ({
@@ -375,7 +381,7 @@ export function MainApp() {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [state, detailId, dialog, ctx, selectedStackId, gate, imposition, customerPrompt, confirmState, printing, printers, scope, range, search, filter, closedBatch]);
+  }, [state, detailId, dialog, ctx, selectedStackId, gate, imposition, customerPrompt, confirmState, printing, printers, scope, range, search, filter, deliveryFilter, closedBatch]);
 
   useEffect(() => {
     const close = () => setCtx(null);
@@ -601,7 +607,7 @@ export function MainApp() {
       const id = uid('s_');
       setState((prev) => addPhoneOrder(prev, files, contact, order, id));
       setSelectedStackId((prev) => prev || id);
-      notify(`收到 ${contact?.nickname || '顾客'} 的订单 ${order?.no || ''} · ${files.length} 个文件`);
+      notify(`收到 ${contact?.name || contact?.nickname || '顾客'} 的订单 ${order?.no || ''} · ${files.length} 个文件`);
       playTone('ok');
       return;
     }
@@ -1084,9 +1090,9 @@ export function MainApp() {
       setTimeout(() => setPrinting(p=>p?.jobId===jobId?null:p), 900);
       if (targetStack && state.settings.splitReminder && targetStack.customer && targetStack.customer !== '散客') {
         const hours = Math.max(1, Number(state.settings.splitHours) || 12);
-        // 手机昵称可重复，有手机号时必须同时匹配。仅提醒确实打印过的待收订单。
+        // 手机姓名可重复，有手机号时必须同时匹配。仅提醒确实打印过的待收订单。
         const similar = state.stacks.filter((st) => st.id !== targetStack.id && st.customer === targetStack.customer
-          && (st.phone || '') === (targetStack.phone || '') && st.printedAt && outstanding(st) > 0
+          && (st.delivery?.phone ?? st.phone ?? '') === (targetStack.delivery?.phone ?? targetStack.phone ?? '') && (st.customerId||'')===(targetStack.customerId||'') && st.printedAt && outstanding(st) > 0
           && now - st.printedAt < hours * 3600 * 1000);
         if (similar.length) notify(`客户「${targetStack.customer}」在 ${hours} 小时内还有 ${similar.length} 个已打印堆叠，可考虑合并收款。`, 'warn');
       }
@@ -1307,6 +1313,7 @@ export function MainApp() {
     setScope(next);
     setSelectedStackId(null);
     setSearch('');
+    setDeliveryFilter('');
     setRange('all');
     setFilter('all');
   }
@@ -1469,9 +1476,9 @@ export function MainApp() {
         const d = new Date(s.updatedAt || s.createdAt); d.setHours(0, 0, 0, 0);
         if (d.getTime() !== new Date().setHours(0, 0, 0, 0)) return false;
       }
-      return matchesSearch(s, search);
+      return matchesDelivery(s.delivery,deliveryFilter) && matchesSearch(s, search);
     });
-  }, [state?.stacks, scope, range, search]);
+  }, [state?.stacks, scope, range, search, deliveryFilter]);
 
   const countByStatus = useMemo(() => {
     const counts = { partial:0, all: scopedStacks.length, unprinted: 0, printed: 0, unpaid: 0, paid: 0 };
@@ -1521,7 +1528,7 @@ export function MainApp() {
   }
 
   const archivedPrinted = scope==='active' && filter==='printed' ? state.stacks.filter(s=>s.archived && stackPrintState(s)==='printed').length : 0;
-  const hasFilters = !!search || filter !== 'all' || range !== 'all';
+  const hasFilters = !!deliveryFilter || !!search || filter !== 'all' || range !== 'all';
   const activeCount = state.stacks.filter((s) => !s.archived).length;
   const quick = state.quick;
   const itemForCard = (stack) => items.find((i) => i.id === stack.itemId) || items[0];
@@ -1532,7 +1539,7 @@ export function MainApp() {
         onToggleAlwaysOnTop={(v) => updateSettings({ alwaysOnTop: v })} />
       <Sidebar activeCount={activeCount} scope={scope} setScope={switchScope}
         watchDir={state.settings.watchDir} watchActive={!!state.settings.watchDir && !state.settings.watchPaused}
-        onPickDirectory={pickDirectory} onPrinters={()=>{loadPrinters();setDialog('printers')}} onOpenLabel={() => setDialog('label')}
+        onCustomers={()=>setCustomerPrompt({manage:true})} onPickDirectory={pickDirectory} onPrinters={()=>{loadPrinters();setDialog('printers')}} onOpenLabel={() => setDialog('label')}
         onOpenStats={() => setDialog('stats')} onOpenQueue={() => setQueueOpen(true)} onOpenRecover={openRecover}
         onSettings={() => setDialog('settings')} onAbout={() => setDialog('about')}
         onFeedback={() => window.cloudPrint.openExternal(GITHUB_ISSUES_URL)} />
@@ -1568,7 +1575,9 @@ export function MainApp() {
                 <span>归档只移出工作台，收款状态不变</span>
               </div>
             )}
-            <Toolbar filter={filter} setFilter={setFilter} countByStatus={countByStatus} sort={sort} setSort={setSort}
+            <Toolbar deliveryFilter={deliveryFilter} setDeliveryFilter={setDeliveryFilter}
+              areas={[...new Set(state.stacks.filter(s=>scope!=='active'||!s.archived).map(s=>s.delivery?.area).filter(Boolean))]}
+              filter={filter} setFilter={setFilter} countByStatus={countByStatus} sort={sort} setSort={setSort}
               range={range} setRange={setRange} />
 
             {scope !== 'active' && visibleStacks.length ? (
@@ -1583,6 +1592,7 @@ export function MainApp() {
                     onPhonePrint={()=>printPlanned(stack,stack.files,itemForCard(stack))}
                     active={stack.id === selectedStackId}
                     item={itemForCard(stack)}
+                    onDelivery={()=>setCustomerPrompt({stackId:stack.id,order:true})}
                     onCustomer={() => setCustomerPrompt({ stackId: stack.id })}
                     onPaid={markPaid} onArchive={stack.archived ? restoreStack : archiveStack}
                     onSelect={setSelectedStackId}
@@ -1602,7 +1612,7 @@ export function MainApp() {
                 title={hasFilters ? '当前条件下没有订单' : scope === 'active' ? '工作台暂无堆叠' : scope === 'archived' ? '还没有归档订单' : '还没有订单'}
                 description={hasFilters ? '清空搜索和筛选，查看当前范围的所有订单。' : scope === 'active' ? '新建堆叠，或直接将 PDF、图片拖入工作台。' : '在工作台处理订单，归档后仍可在这里查询。'}
                 action={hasFilters
-                  ? <Button variant="ghost" onClick={() => { setSearch(''); setRange('all'); setFilter('all'); }}>清除筛选</Button>
+                  ? <Button variant="ghost" onClick={() => { setSearch(''); setDeliveryFilter(''); setRange('all'); setFilter('all'); }}>清除筛选</Button>
                   : scope !== 'active' ? <Button variant="ghost" onClick={() => switchScope('active')}>返回工作台</Button>
                   : <Button variant="primary" size="sm" icon={ArrowUpFromLine} onClick={() => setDialog('newStack')}>新建堆叠</Button>}
               />
@@ -1665,6 +1675,7 @@ export function MainApp() {
             if (paths?.length) addPaths(paths, id);
           }}
           onArchive={detailStack.archived ? restoreStack : archiveStack}
+          onDelivery={()=>setCustomerPrompt({stackId:detailStack.id,order:true})}
           onCustomer={() => setCustomerPrompt({ stackId: detailStack.id })}
           onOpenQueue={() => setQueueOpen(true)}
           onOpenPreferences={openPrinterPreferences}
@@ -1714,10 +1725,10 @@ export function MainApp() {
         onImport={importConfig} onOpenPreferences={openPrinterPreferences} onUpdateSettings={updateSettings} notify={notify}
       />
 
-      <LabelSettings items={items}
+      <LabelSettings key={dialog==='ticket'?ticket?.id:dialog==='quickLabel'?'quick':'settings'} areas={state.settings.deliveryAreas} items={items}
         open={['label','ticket','quickLabel'].includes(dialog)} settings={state.settings} printers={printers}
         target={dialog==='quickLabel'?quickTicket(state.quick):dialog==='ticket'?ticket:null} busy={labelBusy}
-        onSubmit={()=>printLabel(dialog==='quickLabel'?quickTicket(state.quick):ticket)}
+        onSubmit={stack=>printLabel(stack)}
         onDelivery={delivery=>{if(dialog==='ticket' && ticket){setTicket({...ticket,delivery});patchStack(ticket.id,{delivery})}else updateQuick({delivery})}}
         onClose={() => {setDialog(null);setTicket(null)}} onChange={updateSettings}
         onPrintTest={() => printLabel(null, { test: true })} onOpenPreferences={openPrinterPreferences}
@@ -1805,10 +1816,11 @@ export function MainApp() {
 
       <AboutDialog open={dialog === 'about'} onClose={() => setDialog(null)} version={boot.version} />
 
-      {customerPrompt && (
-        <CustomerDialog customers={state.customers || []}
+      {customerPrompt && (!customerPrompt.stackId || state.stacks.some(s=>s.id===customerPrompt.stackId && !s.archived)) && (
+        <CustomerDialog customers={state.customers || []} manage={customerPrompt.manage} order={customerPrompt.order}
+          areas={state.settings.deliveryAreas} onAreas={deliveryAreas=>updateSettings({deliveryAreas})}
           current={customerPrompt.quick ? quick : state.stacks.find((s) => s.id === customerPrompt.stackId)}
-          autoPayment={!customerPrompt.quick && state.settings.autoPayment}
+          autoPayment={!customerPrompt.manage && !customerPrompt.quick && state.settings.autoPayment}
           onClose={() => setCustomerPrompt(null)}
           onChange={(change) => {
             if (change.selection && !customerPrompt.quick) pushHistory();

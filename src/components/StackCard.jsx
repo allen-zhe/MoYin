@@ -1,3 +1,4 @@
+import { fulfillment,pickup } from '../lib/delivery.js';
 import { Layers2, MoreHorizontal, AlertTriangle, CheckCircle2, Clock3, Wallet, UserRound, ChevronDown, Smartphone } from 'lucide-react';
 import { FileThumb } from './FileThumb.jsx';
 import { outstanding } from '../lib/printRecord.js';
@@ -22,7 +23,7 @@ export function OrderList({ stacks, onOpen, onContextMenu, onRestore, onLocate, 
         <article className="archive-row" key={s.id} onContextMenu={(e) => onContextMenu(e, s.id)}>
           <button className="archive-order" onClick={() => onOpen(s.id)} title="查看订单详情">
             <span><i className={s.archived ? 'order-location' : 'order-location current'}>{s.archived ? '已归档' : '工作台'}</i><b>{s.title}</b><small>{orderNumber(s)} · {formatDate(s.createdAt)}</small></span>
-            <span>{s.customer || '散客'}<small>{s.files?.[0]?.name || '无留存文件'}</small></span>
+            <span title={s.delivery?.address}>{s.customer || '散客'} · {fulfillment(s.delivery)}<small>{s.delivery?.address && s.delivery.address+' · '}{s.files?.[0]?.name || '无留存文件'}</small></span>
           </button>
           <span className="archive-price">{money(s.frozenAmount || 0)}<small>订单总额</small></span>
           <div className="archive-payment"><Collection stack={s} onPaid={onPaid} /></div>
@@ -34,7 +35,7 @@ export function OrderList({ stacks, onOpen, onContextMenu, onRestore, onLocate, 
   );
 }
 
-export function StackCard({ stack, onPhonePrint, active, onCustomer, onPaid, onArchive, item, duplicate, onSelect, onOpen, onContextMenu, onDropFiles }) {
+export function StackCard({ stack, onPhonePrint, active, onDelivery, onCustomer, onPaid, onArchive, item, duplicate, onSelect, onOpen, onContextMenu, onDropFiles }) {
   const printState = stackPrintState(stack);
   const first = stack.files?.[0];
   const pages = stackPages(stack);
@@ -82,8 +83,12 @@ export function StackCard({ stack, onPhonePrint, active, onCustomer, onPaid, onA
         </button>
       </div>
 
+      <button className={fulfillment(stack.delivery)===pickup?"delivery-chip pickup":"delivery-chip"} disabled={stack.archived} title={stack.delivery?.address||'设置本单取件方式'}
+        onDoubleClick={e=>e.stopPropagation()} onClick={e=>{e.stopPropagation();onDelivery()}}>
+        <b>{fulfillment(stack.delivery)}</b><span>{stack.delivery?.address||(!stack.archived?'切换取件方式':'')}</span>{!stack.archived&&'›'}
+      </button>
       <div className="stack-actions" onDoubleClick={(e) => e.stopPropagation()} onClick={(e) => e.stopPropagation()}>
-        <button className="customer-link" onClick={onCustomer} title="选择客户"><UserRound size={13} /><span>{stack.customer || '散客'}{stack.memberLinked ? ' · 会员' : ''}</span><ChevronDown size={12} /></button>
+        <button className="customer-link" disabled={stack.archived} onClick={onCustomer} title="选择客户"><UserRound size={13} /><span>{stack.customer || '散客'}{stack.memberLinked ? ' · 会员' : ''}</span><ChevronDown size={12} /></button>
         {stack.source==='receive' && !stack.printedAt && <button className="tool-chip" onClick={onPhonePrint}>一键打印</button>}
         {(!!stack.printedAt || !!stack.labelCharged) && <Collection stack={stack} onPaid={onPaid} />}
         <button className="archive-restore" onClick={(e) => { if (e.detail < 2) onArchive(stack.id); }}>{stack.archived ? '恢复' : '归档'}</button>
@@ -125,7 +130,7 @@ export function StackContextMenu({ x, y, stack, onClose, onAction }) {
   if (!stack) return null;
   const canMarkPaid = stackPayState(stack) === 'unpaid';
   const actions = [
-    { id: 'member', label: '选择客户' },
+    { id: 'member', label: '选择客户', disabled:!!stack.archived },
     { id: 'orders', label: '查看订单' },
     { id: 'label', label: '预览并打印订单页' },
     { id: 'print', label: '打印所选' },

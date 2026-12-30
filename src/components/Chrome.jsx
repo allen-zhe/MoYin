@@ -1,5 +1,5 @@
 import {
-  Minus, Square, Copy, X, Search, Printer, Tags, Pin, Smartphone, Plus, Settings2,
+  MapPin, Users, Minus, Square, Copy, X, Search, Printer, Tags, Pin, Smartphone, Plus, Settings2,
   Clock3, ArrowUpDown, PanelRightClose, PanelRightOpen, FolderOpen, ChevronDown, Check,
   LayoutGrid, List, Files, ChartNoAxesCombined, Wallet, Info, MessageSquare,
 } from 'lucide-react';
@@ -42,7 +42,7 @@ const SCOPES = [
   { value: 'all', label: '订单记录', icon: Files },
 ];
 
-export function Sidebar({ activeCount, scope, setScope, onOpenStats, onOpenRecover, onOpenQueue, onOpenLabel, onPrinters,
+export function Sidebar({ activeCount, scope, setScope, onOpenStats, onOpenRecover, onOpenQueue, onOpenLabel, onPrinters, onCustomers,
   watchActive, watchDir, onPickDirectory, onSettings, onAbout, onFeedback }) {
   return (
     <nav className="sidebar" aria-label="主导航">
@@ -54,6 +54,7 @@ export function Sidebar({ activeCount, scope, setScope, onOpenStats, onOpenRecov
         ))}
       </div>
       <div className="nav-label">门店工具</div>
+      <button className="soft-btn" onClick={onCustomers}><span className="nav-symbol green"><Users /></span>客户与配送</button>
       <button className="soft-btn" onClick={onPrinters}><span className="nav-symbol green"><Settings2 /></span>打印机管理</button>
       <button className="soft-btn" onClick={onOpenQueue}><span className="nav-symbol indigo"><Printer /></span>打印队列</button>
       <button className="soft-btn" onClick={onOpenLabel} title="设置纸质取件凭条的打印机、纸张和位置"><span className="nav-symbol orange"><Tags /></span>订单页与标签</button>
@@ -85,7 +86,7 @@ export function Header({ listView, onViewChange, scope, search, setSearch, onOpe
       </div>}
       <div className="header-search">
         <Search size={17} />
-        <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="搜索订单、客户或文件" aria-label="搜索" />
+        <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="搜索客户、地址、订单或文件" aria-label="搜索" />
         {search && <button className="search-clear" aria-label="清空搜索" onClick={() => setSearch('')}><X size={13} /></button>}
       </div>
       <button className="soft-btn" onClick={onOpenReceive} title="手机局域网传文件">
@@ -164,7 +165,7 @@ const STATUS_TABS = [
   { value: 'paid', label: '已收款' },
 ];
 
-export function Toolbar({ filter, setFilter, countByStatus, sort, setSort, range, setRange }) {
+export function Toolbar({ deliveryFilter,setDeliveryFilter,areas,filter, setFilter, countByStatus, sort, setSort, range, setRange }) {
   return (
     <div className="toolbar">
       <div className="status-tabs" role="group" aria-label="打印和收款状态">
@@ -174,6 +175,9 @@ export function Toolbar({ filter, setFilter, countByStatus, sort, setSort, range
         ))}
       </div>
       <div className="toolbar-right">
+        <PillSelect label="取件方式" icon={MapPin} className="delivery-filter" value={deliveryFilter} onChange={setDeliveryFilter}
+          options={[{value:'',label:'全部取件'},{value:'pickup',label:'到店自提'},{value:'ship',label:'配送'},
+            ...[...new Set([...areas,...(deliveryFilter.startsWith('area:')?[deliveryFilter.slice(5)]:[])])].map(a=>({value:'area:'+a,label:a}))]}/>
         <PillSelect label="时间范围" value={range} onChange={setRange} icon={Clock3}
           options={[
             { value: 'all', label: '全部时间' }, { value: 'today', label: '今天' },

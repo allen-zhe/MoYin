@@ -367,3 +367,43 @@
 .manual-open{color:var(--accent-dark)}
 
 .manual-turn{max-width:96vw;max-height:95vh;overflow:auto}
+
+/* 客户地址和订单使用同一套选择器，独立快捷窗口也可单列使用。 */
+.customer-picker,.address-fields,.area-manager{min-width:0}
+.fulfill-modes{display:flex;gap:3px;padding:4px;border-radius:13px;background:#eef1f7}
+.fulfill-modes button{flex:1;background:transparent;color:#53617a;border:0;border-radius:10px;font-weight:600;padding:8px 3px;cursor:pointer}
+.fulfill-modes button[aria-pressed=true]{color:var(--accent-dark);background:white;box-shadow:0 1px 5px #20366117}
+.address-fields,.area-manager{display:grid;grid-template-columns:minmax(0,1fr);gap:10px}
+.address-fields label,.area-manager>div{display:flex;align-items:center;gap:9px;font-size:13px}
+.address-fields label{justify-content:space-between}
+.address-fields input,.address-fields select,.area-manager select{width:68%;min-width:0;border:1px solid #d6dce5;background:white;border-radius:10px;padding:9px;color:#253451}
+.address-fields small,.area-manager small{color:#576781;overflow-wrap:anywhere;line-height:1.6}
+.area-manager .control{flex:1;min-width:0}
+.area-manager button{flex:none;max-width:100%;overflow-wrap:anywhere}
+.area-chips{flex-wrap:wrap}
+.customer-choice b span{display:block;font-size:11px;color:#66758c;font-weight:400;overflow:hidden;text-overflow:ellipsis;margin-top:3px}
+.delivery-chip{order:4;display:flex;align-items:center;gap:7px;font-size:11px;padding:6px 9px;background:var(--accent-wash);color:var(--accent-dark);border:0;border-radius:9px;cursor:pointer;margin-top:7px;min-width:0;max-width:100%}
+.delivery-chip span{flex:1;text-align:left;color:#54637b;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.delivery-chip:hover{background:var(--accent-soft)}
+.stack-list .delivery-chip{grid-area:5 / 2 / 6 / 3;margin:2px 0 0}
+@container (max-width:555px){.stack-list .stack-actions{grid-row:6 / 7}}
+.ticket-controls .address-fields label{padding:0}
+.ticket-controls .address-fields{margin:8px 0}
+
+.delivery-chip.pickup{background:#f5f7fa;color:#4e5b70}
+.delivery-chip.pickup:hover{background:#e9eef6}
+.delivery-chip b{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;max-width:50%}
+.delivery-filter .pill-value{max-width:100px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.delivery-filter .pill-menu{max-height:min(42vh,320px);overflow:auto;left:0;right:auto;max-width:220px}
+.delivery-filter .pill-menu span{overflow-wrap:anywhere;white-space:normal}
+.toolbar-right{flex-wrap:wrap;min-width:0}
+
+.customer-picker>select.control{width:100%;padding:10px 12px;border:1px solid #d6dce5;border-radius:10px;background:white}
+.area-manager label,.number-list>div{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.area-manager label>.control{flex:0 1 65%;width:65%;padding:8px;border:1px solid #d6dce5;border-radius:10px}
+.number-list{display:grid;gap:10px;min-width:0;padding:12px;background:#f5f7fb;border-radius:14px}
+.number-list .number-range{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr) minmax(0,1.6fr)}
+.number-range>*{min-width:0;width:100%;border:1px solid #d6dce5;border-radius:9px;padding:8px;background:white}
+.number-list .area-chips{justify-content:flex-start;max-height:112px;overflow:auto}
+.number-list .area-chips:empty{display:none}
+.number-list .tool-chip{white-space:normal}

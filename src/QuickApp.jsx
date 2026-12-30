@@ -16,6 +16,7 @@ import { manualMode, validateItem } from './lib/printerCaps.js';
 import { rowFor } from './lib/orderSheet.js';
 
 export function QuickApp() {
+  const [areas,setAreas]=useState([]);
   const [customers, setCustomers] = useState([]);
   const [choosing, setChoosing] = useState(false);
   const [accent, setAccent] = useState(null);
@@ -37,7 +38,7 @@ export function QuickApp() {
   }, []);
 
   useEffect(() => {
-    const off = window.cloudPrint.onQuickSnapshot(({ quick: snapshot, customers: list, accent: color,devices,schemes,activeId }) => {
+    const off = window.cloudPrint.onQuickSnapshot(({ quick: snapshot, customers: list, areas:districts, accent: color,devices,schemes,activeId }) => {
       if(devices)setPrinters(devices);
       const scheme=schemes?.find(s=>s.id===activeId);
       if(scheme)setItems(prev=>{
@@ -48,7 +49,7 @@ export function QuickApp() {
       });
       setAccent(color);
       setQuick((prev) => ({ ...snapshot, copies: prev.copies }));
-      setCustomers(list || []);
+      setCustomers(list || []);setAreas(districts||[]);
     });
     (async () => {
       try {
@@ -57,7 +58,7 @@ export function QuickApp() {
         setAccent(activeAccent(boot.state.settings));
         stateRef.current = boot.state;
         setQuick(boot.state.quick || quick);
-        setCustomers(boot.state.customers || []);
+        setCustomers(boot.state.customers || []);setAreas(boot.state.settings.deliveryAreas||[]);
         setPinned(!!boot.state.settings?.quickAlwaysOnTop);
         const scheme = boot.state.schemes.find((s) => s.id === boot.state.activeSchemeId) || boot.state.schemes[0];
         setItems(scheme.items.slice(0, 12));
@@ -175,7 +176,7 @@ export function QuickApp() {
           return next;
         })}
       />
-      {choosing && <CustomerDialog current={quick} customers={customers} onClose={() => setChoosing(false)}
+      {choosing && <CustomerDialog areas={areas} current={quick} customers={customers} onClose={() => setChoosing(false)}
         onChange={(change) => {
           window.cloudPrint.notifyQuickCustomer(change);
           if (change.selection) {

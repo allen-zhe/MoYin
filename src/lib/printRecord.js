@@ -61,7 +61,7 @@ export function recordPrint(stack, receipt) {
     frozenAmount: (cents(stack.frozenAmount) + cents(amount)) / 100,
     settledAmount: settledCents(stack) / 100,
   };
-  // 手机昵称和散客姓名都不能证明已手工关联会员。自动收款仅覆盖本次费用。
+  // 手机姓名和散客姓名都不能证明已手工关联会员。自动收款仅覆盖本次费用。
   const collect = autoPayment && stack.memberLinked === true && amount > 0;
   const payment = collect ? { id: 'pay_' + id, type: 'payment', amount, time,
     stackId: stack.id, stackTitle: stack.title, note: '会员自动收款' } : null;

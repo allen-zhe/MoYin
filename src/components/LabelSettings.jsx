@@ -1,3 +1,5 @@
+import { AddressFields } from './Delivery.jsx';
+import { editAddress,forOrder,validateAddress } from '../lib/delivery.js';
 import { useState, useEffect } from 'react';
 import { Modal, Button, Toggle } from './ui.jsx';
 import { money } from '../lib/format.js';
@@ -10,11 +12,13 @@ const sample = {id:'sample_000022',title:'示例订单',customer:'示例顾客',
 const sampleItem={paper:'A4',duplex:'longEdge',color:'mono'};
 const options = {contact:'客户与配送',qr:'订单二维码',amount:'订单金额',note:'备注',paper:'纸张',color:'颜色',duplex:'单双面',layout:'版面',range:'范围',pages:'页数',sheets:'用纸',copies:'份数'};
 
-export function LabelSettings({open,items,settings:s,printers,onClose,onChange,onPrintTest,onOpenPreferences,target,onSubmit,onDelivery,busy}) {
+export function LabelSettings({areas,open,items,settings:s,printers,onClose,onChange,onPrintTest,onOpenPreferences,target,onSubmit,onDelivery,busy}) {
   const [qr,setQr]=useState('');
   const [error,setError]=useState('');
   const compact=s.labelTemplate==='compact';
-  const stack=target || sample;
+  const [draft,setDraft]=useState(null);
+  const issue=draft?validateAddress(draft):'';
+  const stack=target ? draft?{...target,delivery:forOrder(draft)}:target : sample;
   const native=printers.filter(p=>!p.virtual);
   const route=labelTarget(s,target || {...sample,printedPrinter:native.find(p=>p.isDefault)?.name || native[0]?.name},printers);
   const quote=route.error?{fee:0}:sheetQuote(s,stack,items,route);
@@ -49,7 +53,7 @@ export function LabelSettings({open,items,settings:s,printers,onClose,onChange,o
     subtitle={target?'本次包含 '+data.fileCount+' 个文件，预览确认后送印。':'模板和打印偏好自动保存在本机。测试打印不收费。'}
     footer={<><span>{route.error || route.device} {fee>0?' · 加收 '+money(fee):''}</span>
       <Button variant="ghost" onClick={onClose}>关闭</Button>
-      <Button variant="primary" disabled={busy||!!route.error||!!(target&&quote.error)} onClick={target?onSubmit:onPrintTest}>{busy?'正在送印…':target?'确认打印':'打印测试页'}</Button></>}>
+      <Button variant="primary" disabled={busy||!!issue||!!route.error||!!(target&&quote.error)} onClick={target?()=>{if(draft)onDelivery(stack.delivery);onSubmit(stack)}:onPrintTest}>{busy?'正在送印…':target?'确认打印':'打印测试页'}</Button></>}>
     <div className="ticket-editor">
       <div className="ticket-controls">
         <label>模板<select value={s.labelTemplate||'sheet'} onChange={e=>onChange({labelTemplate:e.target.value})}><option value="sheet">完整订单页</option><option value="compact">小型取件标签</option></select></label>
@@ -69,7 +73,13 @@ export function LabelSettings({open,items,settings:s,printers,onClose,onChange,o
         {toggle('labelPaid','订单页收费 · 每单一次')}
         {s.labelPaid&&<small role="status">{stack.labelCharged?'本单已收费，重打不再收费':quote.error || route.error ||
           '按当前方案 · '+quote.rate.name+' · '+money(quote.fee)+' / 单'}</small>}
-        {target && <details open><summary>本单取件与配送</summary>{Object.entries({code:'取件码',method:'取件方式',phone:'联系电话',address:'详细地址',note:'订单备注'}).map(([key,name])=><label key={key}>{name}<input maxLength={120} value={target.delivery?.[key]??data[key]??(key==='code'?data.short:'')} onChange={e=>onDelivery({...target.delivery,[key]:e.target.value})}/></label>)}</details>}
+        {target&&!target.archived&&<details open><summary>本单取件与配送</summary>
+          <label>取件码<input maxLength={40} value={draft?.code??target.delivery?.code??data.short}
+            onChange={e=>setDraft({...editAddress(target.delivery,target.phone),note:data.note,...draft,code:e.target.value})}/></label>
+          <AddressFields areas={areas} value={draft??{...editAddress(target.delivery,target.phone),note:data.note}} onChange={setDraft}/>
+          {issue&&<p className="customer-warning">{issue}</p>}
+          {draft&&<button className="tool-chip" disabled={!!issue||busy} onClick={()=>{onDelivery(stack.delivery);setDraft(null)}}>保存本单信息</button>}
+        </details>}
         <h4>商家内容</h4>{field('labelShopName','店名','墨印')}
         <textarea aria-label="页脚文字" placeholder="输入取件提醒、营业时间或店铺介绍" rows={3} value={s.labelFooter??''} onChange={e=>onChange({labelFooter:e.target.value})}/>
         {!compact?<><label>页脚图片<input type="file" accept="image/png,image/jpeg,image/webp" onChange={e=>picture(e.target.files[0])}/></label>

@@ -20,6 +20,7 @@ function createDefaultState() {
     version: 2,
     settings: {
       autoArchive: false,
+      deliveryAreas: [],
       autoLabel: false,
       labelOrder: 'first',
       autoPayment: false,
@@ -47,6 +48,8 @@ function createDefaultState() {
       printTableWidth: 1860,
       receiveEnabled: true,
       receivePort: 18666,
+      mobilePriceList: true,
+      mobileAutoQuote: true,
       receiveTls: { enabled: false, hostname: '', certPath: '', keyPath: '' },
       alwaysOnTop: false,
       quickAlwaysOnTop: false,
@@ -117,6 +120,12 @@ function normalizeState(input) {
   };
   state.schemes = Array.isArray(input.schemes) && input.schemes.length ? input.schemes : base.schemes;
   state.customers = Array.isArray(input.customers) ? input.customers.filter((c) => c?.id && typeof c.name === 'string') : [];
+  const areas=state.settings.deliveryAreas;
+  state.settings.deliveryAreas=Array.isArray(areas)?areas.filter(a=>typeof a?.name==='string'&&Array.isArray(a.buildings))
+    .map(a=>({name:a.name,buildings:a.buildings.filter(b=>typeof b==='string'),
+      buildingLabel:a.buildingLabel||'楼栋',unitLabel:a.unitLabel||'单元',
+      unitMode:['none','list'].includes(a.unitMode)?a.unitMode:'free',
+      units:Array.isArray(a.units)?a.units.filter(u=>typeof u==='string'):[]})):[];
   state.stacks = Array.isArray(input.stacks) ? input.stacks : [];
   state.payments = Array.isArray(input.payments) ? input.payments : [];
   state.tasks = Array.isArray(input.tasks) ? input.tasks.slice(0, 120) : [];

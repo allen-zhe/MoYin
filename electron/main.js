@@ -221,6 +221,8 @@ async function startReceive(port, tlsConfig = readState().settings.receiveTls) {
       },
       quote: (files, contact) => quoteReceiveOrder(files, contact),
       getBindings: () => bindingsForMobile(),
+      getPricing: readState,
+      getAreas: () => readState().settings.deliveryAreas,
       quoteCart: (payload) => quoteCart(readState(), payload),
       onFiles: async (files, contact, order) => {
         const payload = { files, contact, order };

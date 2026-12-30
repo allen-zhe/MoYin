@@ -18,6 +18,7 @@ const state = createDefaultState();
 const incoming = [];
 const receiver = new ReceiveServer({
   resolveDir: () => root,
+  getAreas:()=>state.settings.deliveryAreas,
   getBindings: () => state.settings.bindings,
   quote: (files, contact) => {
     for (const file of files) file.pages = file.ext === 'pdf' ? 3 : 1;
@@ -107,6 +108,53 @@ try {
   assert.equal(pendingOrders(root).length, 1);
   acknowledge(root, saved.stacks);
   assert.equal(pendingOrders(root).length, 0);
+  state.settings.deliveryAreas=[{name:'晴园',buildings:['西栋','北栋'],residents:['秘密住户']},{name:'花园',buildings:['东栋']},{name:'空小区',buildings:[]}];
+  state.customers=[{name:'客户隐私',delivery:{room:'私密房号',phone:'13900001234'}}];
+  assert.equal((await fetch(base+'/api/areas')).status,403);
+  const directory=await (await fetch(api('areas'))).json();
+  assert.deepEqual(directory,[{name:'晴园',buildings:['西栋','北栋']},{name:'花园',buildings:['东栋']}]);
+  function ship(building='西栋',room='0086'){
+    const data=form('配送测试');
+    data.set('fulfillment','delivery');data.set('area','晴园');data.set('building',building);
+    data.set('unit','甲单元');data.set('room',room);data.set('phone','13911112222');
+    return data;
+  }
+  const badPhone=ship();badPhone.set('phone','invalid');
+  for(const data of [badPhone,ship('东栋'),ship('西栋','  '),ship('西栋','1'.repeat(25))]){
+    assert.equal((await upload(data,'e')).status,400);
+  }
+  assert.equal(incoming.length,2);
+  const shipped=await upload(ship(),'e');
+  assert.equal(shipped.status,200);
+  assert.doesNotMatch(await shipped.text(),/甲单元|13911112222|私密房号/);
+  const pending=pendingOrders(root)[0];
+  const home=addPhoneOrder(saved,pending.files,pending.contact,pending.order).stacks[0];
+  assert.equal(home.delivery.address,'晴园 西栋 甲单元 0086');
+  assert.equal(home.delivery.phone,'13911112222');
+  assert.equal(home.delivery.method,'配送');
+  assert.equal(home.title.includes(home.phone),false);
+  const second=ship();second.set('fulfillment','pickup');second.set('nickname','自提测试');second.set('phone','13700000000');
+  const pickup=await upload(second,'f');
+  assert.equal(pickup.status,200);
+  assert.deepEqual(incoming.at(-1).contact.delivery,{method:'到店自提'});
+  for(const response of [pickup,await fetch(base+'/r/'+token),await fetch(api('areas'))]){
+    assert.doesNotMatch(await response.text(),/甲单元|13911112222|配送测试|秘密住户|客户隐私|私密房号|13900001234/);
+  }
+  state.settings.deliveryAreas=[];
+  assert.equal((await upload(ship(),'1')).status,400);
+  assert.equal((await upload(ship(),'e')).status,200);
+  assert.equal(incoming.length,4);
+  state.settings.deliveryAreas=[{name:'晴园',buildings:['西栋'],unitMode:'none'}];
+  assert.equal((await upload(ship(),'2')).status,400);
+  state.settings.deliveryAreas[0].unitMode='list';
+  state.settings.deliveryAreas[0].units=['乙单元'];
+  assert.equal((await upload(ship(),'3')).status,400);
+  const noUnit=ship();noUnit.set('unit','');noUnit.set('name','测试姓名');noUnit.delete('nickname');
+  assert.equal((await upload(noUnit,'4')).status,200);
+  assert.equal(incoming.at(-1).contact.name,'测试姓名');
+  const self=form('自提');self.set('fulfillment','pickup');self.set('phone','');
+  assert.equal((await upload(self,'5')).status,200);
+  console.log('Delivery validation, privacy, recovery and pickup isolation passed');
   console.log('Mobile order, pricing, retry, file isolation and recovery checks passed.');
 } finally {
   await receiver.stop();

@@ -29,7 +29,7 @@
 
 本机名单 `customers` 保存姓名和门店会员标志。订单保留姓名与标志的快照，移除名单条目不更改既有订单。主窗口负责持久化，独立快捷窗口发送单次增删和选择，通过 `quick:ready` 取最新快照，避免覆盖刚切换的客户。
 
-手机每次提交独立成单。恢复时按文件 ID 去重，不能按时间或顾客昵称合并。用户还可以向手机堆叠追加电脑文件，订单的 `source` 和每个文件的 `source` 必须分别保留。
+手机每次提交独立成单。恢复时按文件 ID 去重，不能按时间或顾客姓名合并。用户还可以向手机堆叠追加电脑文件，订单的 `source` 和每个文件的 `source` 必须分别保留。
 
 ## 3. 页面与坐标
 
@@ -80,12 +80,17 @@
 pushOrder(order)
 pushPayment(payment)
 fetchCustomer(query)
+upsertCustomer(customer, { includeContact: false })
 testConnection()
 ```
 
 主进程通过 `erp:request` 和 `net.fetch` 发送请求。设置中启用并填写接口地址后，普通堆叠打印会推送已提交文件。开启自动同步收款后，人工登记的流水也会推送。未启用时不会请求 ERP。
 
+客户档案接口使用 POST /moprint/customers/search 和 POST /moprint/customers/upsert。写入以门店内稳定的客户 id 为键，ERP 应按门店和 id 幂等更新，不能靠姓名合并。默认仅发送 id、name、member。显式传入 includeContact: true 且使用 HTTPS 时，才包含 phone 及 delivery（method、area、building、unit、room、extra、address）。未提供的字段应保持不变。当前不自动调用档案写入接口。普通订单同步仍可包含姓名、订单标题和文件名。
+
 ## 10. 持久化与清理
+
+用户数据目录中的 state.json 为明文 JSON。customers 保存常客档案，settings.deliveryAreas 保存小区和可选层级，stacks[].delivery 保存本单快照。手机接收队列在写入成功前也会临时持有本单信息。请限制本机数据目录和备份访问权限。手机端只接收公开地址名录，不能按姓名获取档案。
 
 普通保存由前端和主进程分别防抖。自动清理必须携带本次任务 ID，主进程先强制写盘。写盘失败时不移动文件。清理请求不写入持久化状态，重启后不会重放。
 
