@@ -46,7 +46,7 @@ contextBridge.exposeInMainWorld('cloudPrint', {
   stopReceive: () => ipcRenderer.invoke('receive:stop'),
   startWatch: (dir) => ipcRenderer.invoke('watch:start', dir),
   stopWatch: () => ipcRenderer.invoke('watch:stop'),
-  scanWatch: () => ipcRenderer.invoke('watch:scan'),
+  onWatchStatus: (cb) => on('watcher:status', cb),
   requestQuickLabel: () => ipcRenderer.send('quick:label'),
   onQuickLabel: (cb) => on('quick:label', cb),
   syncQuick: (snapshot) => ipcRenderer.send('quick:sync', snapshot),

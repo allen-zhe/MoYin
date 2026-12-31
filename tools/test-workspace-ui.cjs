@@ -122,6 +122,10 @@ async function run() {
       },
       printImages:async j=>{if(j.manualSide){window.lastRoute=[j.pageSize,j.color,j.deviceName];window.sent.push([j.manualSide,j.copies,j.duplex,j.pdfPages?.length]);return {ok:true,printer:j.deviceName}}window.sent.push([j.deviceName,j.copies,j.color]);return {ok:true,printer:j.deviceName}},
       printHtml:async j=>{window.sent.push([j.deviceName,j.copies,j.color,j.html.includes('采购合同')]);return {ok:true,printer:j.deviceName}},
+      pickFolder:async opts=>opts.multi?['D:/demo/xwechat_files','D:/demo/xwechat_files/user','E:/print','E:/work']:null,
+      startWatch:async dirs=>{window.monitored=dirs;dirs.forEach(dir=>window.reportWatch({dir,message:'监听中'}))},
+      stopWatch:async()=>{window.monitored=[]},
+      onWatchStatus:fn=>{window.reportWatch=fn;return ()=>{}},
       onWatcherFiles:fn=>{window.watchFiles=ids=>fn(ids.map(reused));return ()=>{}},
       pickFiles:async()=>[window.pickPath || '4'],statFiles:async paths=>paths.map(p=>reused(Number(p))),
       init:async()=>fixture,window:{isMaximized:async()=>false},saveState:async(value,job,immediate)=>{window.saved=value;if(immediate)window.persisted=value;return {ok:true}},
@@ -617,6 +621,22 @@ async function run() {
   await click('.sidebar > button:nth-last-child(2)');
   assert.ok(await js("!!document.querySelector('.app-settings-modal')"));
   await snap('settings');
+  const watchClick = async text => {
+    await js("[...document.querySelectorAll('.app-settings-modal button')].find(b=>b.textContent.trim()==='"+text+"').click()");
+    await delay(180);
+  };
+  await watchClick('监听文件夹');
+  await watchClick('添加文件夹');
+  assert.equal(await js('window.monitored.length'),3);
+  await snap('watch');
+  await click('[aria-label="监听新文件"]');
+  assert.equal(await js('window.monitored.length'),0);
+  await click('[aria-label="监听新文件"]');
+  assert.equal(await js('window.monitored.length'),3);
+  for (const count of [2,1,0]) {
+    await watchClick('移除');
+    assert.equal(await js('window.monitored.length'),count);
+  }
   await js("[...document.querySelectorAll('.settings-nav button')].find(b=>b.textContent==='打印与归档').click()");
   await delay(180);
   const pdfMode = '[aria-label="PDF 作为图片打印"]';

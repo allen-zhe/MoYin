@@ -44,7 +44,7 @@ const SCOPES = [
 ];
 
 export function Sidebar({ activeCount, scope, setScope, onOpenStats, onOpenRecover, onOpenQueue, onOpenLabel, onPrinters, onCustomers,
-  watchActive, watchDir, onPickDirectory, onSettings, onAbout, onFeedback }) {
+  watchActive, watchLabel, watchDir, onPickDirectory, onSettings, onAbout, onFeedback }) {
   return (
     <nav className="sidebar" aria-label="主导航">
       <div className="nav-label">订单</div>
@@ -63,7 +63,7 @@ export function Sidebar({ activeCount, scope, setScope, onOpenStats, onOpenRecov
       <button className="soft-btn" onClick={onOpenStats}><span className="nav-symbol violet"><ChartNoAxesCombined /></span>金额统计</button>
       <div className="nav-spacer" />
       <button onClick={onPickDirectory} title={watchDir || '选择自动监听新文件的文件夹'}>
-        <span className="nav-symbol sky"><FolderOpen /></span>{watchActive ? '监听中' : watchDir ? '监听已暂停' : '监听文件夹'}
+        <span className="nav-symbol sky"><FolderOpen /></span>{watchActive ? watchLabel : watchDir ? '监听已暂停' : '监听文件夹'}
         {watchActive && <i className="status-dot on" />}
       </button>
       <button onClick={onSettings}><span className="nav-symbol slate"><Settings2 /></span>设置</button>

@@ -123,6 +123,10 @@ function normalizeState(input) {
   };
   state.schemes = Array.isArray(input.schemes) && input.schemes.length ? input.schemes : base.schemes;
   // 升级旧多价表、删除公开方案时不自行改用另一套价格。
+  const settings = state.settings;
+  settings.watchDirs = Array.isArray(settings.watchDirs)
+    ? settings.watchDirs.filter(dir => typeof dir === 'string' && dir)
+    : settings.watchDir ? [settings.watchDir] : [];
   if (state.schemes.length>1 && !state.schemes.some(s=>s.id && s.id===state.settings.mobileSchemeId)) {
     Object.assign(state.settings,{mobileSchemeId:'',mobilePriceList:false,mobileAutoQuote:false});
   }

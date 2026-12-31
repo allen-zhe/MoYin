@@ -113,7 +113,7 @@ function ReceiveTlsSettings({ config, onApply, receive }) {
   );
 }
 
-export function AppSettings({ open, schemes=[], settings, receive, initialAnchor, priceUnlocked, security, onOpenPrintSettings, onOpenSecurity, onRequireUnlock, onClose, onChange, onPickDir, onPickReceiveDir, onOpenReceive, onOpenLabel, notify }) {
+export function AppSettings({ open, schemes=[], settings, receive, initialAnchor, priceUnlocked, security, onOpenPrintSettings, onOpenSecurity, onRequireUnlock, onClose, onChange, watchDirs = [], watchStatus = {}, onPickDir, onPickReceiveDir, onOpenReceive, onOpenLabel, notify }) {
   const [officeResult,setOfficeResult] = useState('');
   const [anchor, setAnchor] = useState(initialAnchor || 'price');
   useEffect(() => {
@@ -132,6 +132,7 @@ export function AppSettings({ open, schemes=[], settings, receive, initialAnchor
     { id: 'appearance', icon: Palette, label: '外观与配色' },
     { id: 'shortcut', icon: Keyboard, label: '快捷键与启动' },
     { id: 'receive', icon: Smartphone, label: '手机传输' },
+    { id: 'watch', icon: FolderOpen, label: '监听文件夹' },
     { id: 'erp', icon: PlugZap, label: 'ERP 接口（预留）' },
     { id: 'about', icon: Info, label: '开源与关于' },
   ];
@@ -145,6 +146,24 @@ export function AppSettings({ open, schemes=[], settings, receive, initialAnchor
           ))}
         </nav>
         <div className="settings-content" key={anchor}>
+          {anchor === 'watch' && <>
+            <h4>监听文件夹</h4>
+            <Row label="自动整理新文件" hint="包含所有子文件夹。首次添加跳过历史文件，恢复时补收暂停期间的新文件。">
+              <Toggle checked={!!watchDirs.length && !settings.watchPaused} disabled={!watchDirs.length}
+                label="监听新文件" onChange={v=>update({watchPaused:!v})} />
+            </Row>
+            <Row label={'已添加 ' + watchDirs.length + ' 个目录'} hint="可按住 Ctrl 多选，不同目录分别归堆。">
+              <Button size="sm" icon={Plus} onClick={onPickDir}>添加文件夹</Button>
+            </Row>
+            <p className="settings-callout">微信可选 xwechat_files，自动监听所有账号的 msg\file 和新月份，跳过缓存。仅收一个账号时，请选择该账号下的 msg\file。</p>
+            {watchDirs.map(dir => <Row key={dir} label={<span style={{overflowWrap:'anywhere'}}>{dir}</span>}
+              hint={settings.watchPaused ? '已暂停' : watchStatus[dir] || '正在准备…'}>
+              <Button variant="ghost" size="sm" icon={Trash2} onClick={()=>{
+                const next = watchDirs.filter(d=>d!==dir);
+                update({watchDirs:next, watchDir:next[0] || ''});
+              }}>移除</Button>
+            </Row>)}
+          </>}
           {anchor === 'appearance' && <Appearance settings={settings} onChange={onChange} />}
           {anchor === 'price' ? (
             <>
@@ -221,17 +240,6 @@ export function AppSettings({ open, schemes=[], settings, receive, initialAnchor
               <Row label="关闭且不打标签"><kbd>Ctrl + E</kbd></Row>
               <h4><Monitor size={15} /> 启动设置</h4>
               <Row label="开机自启" hint="登录 Windows 后在后台启动接收服务"><Toggle checked={settings.autoStart} onChange={(v) => update({ autoStart: v })} label="开机自启" /></Row>
-              <Row label="监听新文件" hint="文件夹里新出现的 PDF/图片会自动进入堆叠">
-                <Toggle
-                  checked={!!settings.watchDir && !settings.watchPaused}
-                  onChange={(v) => update({ watchPaused: !v })}
-                  label="监听新文件"
-                  disabled={!settings.watchDir}
-                />
-              </Row>
-              <Row label="文件目录" hint={settings.watchDir || '未选择，接收和手动导入仍然可用'}>
-                <Button variant="ghost" size="sm" icon={FolderOpen} onClick={onPickDir}>选择文件夹</Button>
-              </Row>
               <Row label="Office 转换引擎" hint="Word/Excel/PPT 转 PDF 用；自动＝先 Office 再 WPS">
                 <Select value={settings.officeEngine || 'auto'} onChange={(e) => update({ officeEngine: e.target.value })}>
                   <option value="auto">自动（Office → WPS）</option>

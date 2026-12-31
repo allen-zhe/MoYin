@@ -157,12 +157,6 @@ export function MainApp() {
         for (const payload of data.pendingReceived || []) {
           ingestExternal(payload.files, 'receive', payload.contact, payload.order);
         }
-        if (data.state.settings.watchDir && !data.state.settings.watchPaused) {
-          setTimeout(async () => {
-            const watched = await window.cloudPrint.scanWatch();
-            if (watched?.length) ingestExternal(watched, 'watch');
-          }, 260);
-        }
         loadPrinters();
         if (data.state.settings.updateCheck !== false) {
           setTimeout(async () => {
@@ -343,6 +337,9 @@ export function MainApp() {
       setState((prev) => prev ? ({ ...prev, quick: clearedQuick(prev.quick) }) : prev);
     }));
     offs.push(window.cloudPrint.onOpenReceive?.(() => setDialog('receive')));
+    offs.push(window.cloudPrint.onWatchStatus?.(({dir, message}) => {
+      setWatchStatus(prev => ({...prev,[dir]:message}));
+    }));
     return () => offs.forEach((off) => { try { off(); } catch { /* ignore */ } });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [notify]);
@@ -602,6 +599,17 @@ export function MainApp() {
     playTone('ok');
   }
 
+  const [watchStatus, setWatchStatus] = useState({});
+  const watchDirs = state?.settings.watchDirs ?? (state?.settings.watchDir ? [state.settings.watchDir] : []);
+  const watchConfig = state && JSON.stringify(state.settings.watchPaused ? [] : watchDirs);
+  useEffect(() => {
+    if (!watchConfig) return;
+    setWatchStatus({});
+    const dirs = JSON.parse(watchConfig);
+    if (!dirs.length) window.cloudPrint.stopWatch?.();
+    else window.cloudPrint.startWatch(dirs).catch(err => notify(err.message, 'error'));
+  }, [watchConfig, notify]);
+
   function ingestExternal(files, source, contact = null, order = null) {
     if (!files?.length) return;
     const now = Date.now();
@@ -617,10 +625,31 @@ export function MainApp() {
     }
     // 仅真正收进新文件时才清除旧的整单撤销快照。不能在 React 提交前读取更新结果。
     const id = uid('s_');
-    let added, targetId;
+    let added, targetId, refreshed;
     flushSync(() => setState((prev) => {
       if (!prev) return prev;
-      const recent = watchTarget(prev.stacks, prev.payments, now);
+      // 同路径覆盖时保留份数和档位，清除旧转换结果。已打印或已归档记录不改。
+      if (files.length === 1 && files[0].mtime != null) {
+        const incoming = files[0];
+        let changed = false;
+        const stacks = prev.stacks.map(stack => {
+          if (stack.archived || stack.source !== 'watch' || stack.printedAt) return stack;
+          const items = stack.files.map(old => {
+            if (old.printed || old.path.toLowerCase() !== incoming.path.toLowerCase()
+              || (old.mtime === incoming.mtime && old.size === incoming.size)) return old;
+            changed = true;
+            return {...old, convertedPdf:undefined, convertError:undefined, pageError:undefined, ...incoming};
+          });
+          return items.some((item,i) => item !== stack.files[i]) ? {...stack, files:items, updatedAt:now} : stack;
+        });
+        if (changed) {
+          refreshed = true;
+          added = [];
+          return {...prev, stacks};
+        }
+      }
+      const folder = /[\\/]/.test(files[0].path) ? dirname(files[0].path) : '';
+      const recent = watchTarget(prev.stacks, prev.payments, now, folder);
       if (recent) {
         const result = appendFiles(prev, recent.id, files, now);
         added = result.added;
@@ -638,6 +667,10 @@ export function MainApp() {
       };
       return { ...prev, stacks: [stack, ...prev.stacks] };
     }));
+    if (refreshed) {
+      historyRef.current = { undo: [], redo: [] };
+      notify('监听文件已更新');
+    }
     if (added?.length) {
       historyRef.current = { undo: [], redo: [] };
       notify('文件目录新增 ' + added.length + ' 个文件');
@@ -731,27 +764,6 @@ export function MainApp() {
     if (patch.autoStart !== undefined && !!patch.autoStart !== !!prevSettings.autoStart) {
       window.cloudPrint.setAutoStart(!!patch.autoStart);
     }
-    if (patch.watchDir !== undefined && patch.watchDir !== prevSettings.watchDir) {
-      if (patch.watchDir && !next.watchPaused) {
-        window.cloudPrint.startWatch(patch.watchDir).then(async () => {
-          const files = await window.cloudPrint.scanWatch();
-          if (files?.length) ingestExternal(files, 'watch');
-        }).catch((err) => notify(err.message || '目录监听启动失败', 'error'));
-      } else if (!patch.watchDir) {
-        window.cloudPrint.stopWatch();
-      }
-    }
-    if (patch.watchPaused !== undefined && !!patch.watchPaused !== !!prevSettings.watchPaused && next.watchDir) {
-      if (patch.watchPaused) {
-        window.cloudPrint.stopWatch();
-      } else {
-        window.cloudPrint.startWatch(next.watchDir).then(async () => {
-          const files = await window.cloudPrint.scanWatch();
-          if (files?.length) ingestExternal(files, 'watch');
-          notify('已恢复监听文件目录');
-        }).catch((err) => notify(err.message || '目录监听启动失败', 'error'));
-      }
-    }
     if (!!next.receiveEnabled !== !!prevSettings.receiveEnabled || (next.receiveEnabled && next.receiveTls !== prevSettings.receiveTls)) {
       if (next.receiveEnabled) refreshReceive(next.receivePort, next.receiveTls).catch((err) => notify(err.message, 'error'));
       else window.cloudPrint.stopReceive().then(setReceive);
@@ -762,11 +774,19 @@ export function MainApp() {
   }
 
   async function pickDirectory() {
-    const dir = await window.cloudPrint.pickFolder({ defaultPath: state.settings.watchDir || boot.paths?.documents });
-    if (dir) {
-      updateSettings({ watchDir: dir });
-      notify('文件目录已更新');
+    const dirs = await window.cloudPrint.pickFolder({
+      multi: true, title: '选择监听目录（可多选，微信请选择 xwechat_files 或账号下的 msg 文件夹中的 file）',
+      defaultPath: watchDirs[0] || boot.paths?.documents,
+    });
+    if (!dirs?.length) return;
+    const next = [...watchDirs];
+    const key = dir => dir.toLowerCase().replaceAll('\\', '/').replace(/\/?$/, '/');
+    for (const dir of dirs) {
+      if (!next.some(other => key(dir).startsWith(key(other)) || key(other).startsWith(key(dir)))) next.push(dir);
     }
+    if (next.length !== watchDirs.length + dirs.length) notify('已跳过重复或互相包含的目录，请先移除重叠项再更换');
+    if (next.length > watchDirs.length)
+      updateSettings({watchDirs:next, watchDir:next[0], watchPaused:watchDirs.length ? state.settings.watchPaused : false});
   }
 
   async function pickReceiveDirectory() {
@@ -1594,8 +1614,9 @@ export function MainApp() {
       <TitleBar version={boot.version} alwaysOnTop={state.settings.alwaysOnTop}
         onToggleAlwaysOnTop={(v) => updateSettings({ alwaysOnTop: v })} />
       <Sidebar activeCount={activeCount} scope={scope} setScope={switchScope}
-        watchDir={state.settings.watchDir} watchActive={!!state.settings.watchDir && !state.settings.watchPaused}
-        onCustomers={()=>setCustomerPrompt({manage:true})} onPickDirectory={pickDirectory} onPrinters={()=>{loadPrinters();setDialog('printers')}} onOpenLabel={() => setDialog('label')}
+        watchDir={watchDirs.join('\n')} watchActive={!!watchDirs.length && !state.settings.watchPaused}
+        watchLabel={watchDirs.length && !state.settings.watchPaused ? (watchDirs.some(d=>watchStatus[d] && watchStatus[d]!=='监听中') ? '监听异常' : watchDirs.every(d=>watchStatus[d]) ? '监听中 · '+watchDirs.length : '监听准备中') : ''}
+        onCustomers={()=>setCustomerPrompt({manage:true})} onPickDirectory={()=>{setSettingsAnchor('watch'); setDialog('settings')}} onPrinters={()=>{loadPrinters();setDialog('printers')}} onOpenLabel={() => setDialog('label')}
         onOpenStats={() => setDialog('stats')} onOpenQueue={() => setQueueOpen(true)} onOpenRecover={openRecover}
         onSettings={() => setDialog('settings')} onAbout={() => setDialog('about')}
         onFeedback={() => window.cloudPrint.openExternal(GITHUB_ISSUES_URL)} />
@@ -1809,10 +1830,7 @@ export function MainApp() {
           setDialog('print');
         }}
         onClose={() => { setDialog(null); setSettingsAnchor(null); }} onChange={updateSettings}
-        onPickDir={async () => {
-          const dir = await window.cloudPrint.pickFolder({ defaultPath: state.settings.watchDir || boot.paths?.documents });
-          if (dir) updateSettings({ watchDir: dir });
-        }}
+        onPickDir={pickDirectory} watchDirs={watchDirs} watchStatus={watchStatus}
         onPickReceiveDir={pickReceiveDirectory}
         onOpenReceive={() => setDialog('receive')} onOpenLabel={() => setDialog('label')}
         notify={notify}

@@ -110,8 +110,8 @@ export function undoCloseAll(stacks, batch) {
 }
 
 // 自动整理只续接最近建立的监听批次，不能跳过已分配的新单去找更早的散客。
-export function watchTarget(stacks, payments, now) {
-  const latest = stacks.find((s) => s.source === 'watch');
+export function watchTarget(stacks, payments, now, folder = '') {
+  const latest = stacks.find((s) => s.source === 'watch' && (!folder || pathKey({path:s.folder}) === pathKey({path:folder})));
   if (!latest || !canAppendWatch(latest, now) || payments?.some((p) => p.stackId === latest.id)) return null;
   return latest;
 }

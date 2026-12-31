@@ -18,7 +18,7 @@ const { enqueue, pendingOrders } = require('./inbox');
 const { exportImagesPdf } = require('./pdfExport');
 const { OFFICE_EXT, isOfficePath, convertOffice, prepareOfficeFile } = require('./office');
 const { PDFDocument } = require('pdf-lib');
-const chokidar = require('chokidar');
+const { watchFolders } = require('./folderWatch');
 const { checkLatest } = require('./update');
 
 const isDev = !!process.env.VITE_DEV_SERVER_URL;
@@ -33,7 +33,7 @@ function getMobileAccess() {
   const { MobileAccess } = require('./mobileAccess');
   return mobileAccess ||= new MobileAccess(path.join(dataDir(),'mobile-access.json'),()=>readState().settings.mobileMacBlock===true);
 }
-let lastWatcherFiles = [];
+const watchCheckpoints = new Map();
 let quitting = false;
 
 const gotLock = app.requestSingleInstanceLock();
@@ -153,7 +153,6 @@ function createWindow() {
     mainWindow.show();
     const state = readState();
     if (state.settings.alwaysOnTop) mainWindow.setAlwaysOnTop(true);
-    if (state.settings.watchDir) startWatcher(state.settings.watchDir);
     if (state.settings.receiveEnabled) startReceive(state.settings.receivePort).catch((err) => console.error('[receive]', err));
     if (state.settings.autoStart) app.setLoginItemSettings({ openAtLogin: true, path: launchPath() });
     createTray();
@@ -257,42 +256,27 @@ async function stopReceive() {
   return info;
 }
 
-function startWatcher(dir) {
+function startWatcher(dirs) {
   stopWatcher();
-  if (!dir) return;
-  try {
-    watcher = chokidar.watch(dir, {
-      ignoreInitial: true,
-      depth: 2,
-      awaitWriteFinish: { stabilityThreshold: 1200, pollInterval: 250 },
-      ignored: (p) => /(^|[\/\\])(\.|~\$|Thumbs\.db)/.test(p),
-    });
-    const onFile = async (filePath) => {
-      const ext = path.extname(filePath).toLowerCase();
-      if (!SUPPORTED_EXT.has(ext)) return;
-      try {
-        const stat = await fs.promises.stat(filePath);
-        if (!isNewWatchFile(filePath, stat.mtimeMs)) return;
-        const info = await statFile(filePath);
-        markWatchFile(filePath, stat.mtimeMs);
-        lastWatcherFiles.push(info);
-        if (lastWatcherFiles.length > 80) lastWatcherFiles = lastWatcherFiles.slice(-80);
-        if (mainWindow) mainWindow.webContents.send('watcher:files', [info]);
-      } catch (err) { console.error('[watch]', err); }
-    };
-    watcher.on('add', onFile);
-    watcher.on('error', (err) => console.error('[watch]', err));
-    console.log('[watch] watching', dir);
-  } catch (err) {
-    console.error('[watch] start failed', err);
-  }
+  loadWatchSeen();
+  const keys = new Set(dirs.map(dir => path.resolve(dir).toLowerCase()));
+  for (const key of watchCheckpoints.keys()) if (!keys.has(key)) watchCheckpoints.delete(key);
+  watcher = watchFolders(dirs, {
+    extensions: SUPPORTED_EXT, checkpoints: watchCheckpoints, save: saveWatchSeenSoon,
+    seen: (file, st) => !isNewWatchFile(file, st),
+    prepare: statFile,
+    deliver(file, st, info) {
+      if (!mainWindow || mainWindow.isDestroyed()) return;
+      mainWindow.webContents.send('watcher:files', [info]);
+      markWatchFile(file, st);
+    },
+    status: (dir, message) => mainWindow?.webContents.send('watcher:status', {dir, message}),
+  });
 }
 
 function stopWatcher() {
-  if (watcher) {
-    watcher.close().catch(() => {});
-    watcher = null;
-  }
+  watcher?.close();
+  watcher = null;
 }
 
 function officeEngineSetting() {
@@ -314,8 +298,10 @@ function loadWatchSeen() {
   watchSeen = new Map();
   try {
     const raw = JSON.parse(fs.readFileSync(watchSeenPath(), 'utf8'));
+    for (const [key, time] of Object.entries(raw.checkpoints || {}))
+      if (Number.isFinite(time)) watchCheckpoints.set(key, time);
     for (const item of raw.entries || []) {
-      if (item && item.path && Number.isFinite(item.mtime)) watchSeen.set(String(item.path).toLowerCase(), item.mtime);
+      if (item && item.path && Number.isFinite(item.mtime)) watchSeen.set(String(item.path).toLowerCase(), {mtime:item.mtime, size:item.size});
     }
   } catch { /* 首次运行没有记录 */ }
   return watchSeen;
@@ -324,12 +310,12 @@ function loadWatchSeen() {
 function saveWatchSeen() {
   if (!watchSeen) return;
   const entries = [];
-  for (const [filePath, mtime] of watchSeen) entries.push({ path: filePath, mtime });
+  for (const [filePath, record] of watchSeen) entries.push({ path: filePath, ...record });
   const file = watchSeenPath();
   const tmp = `${file}.tmp`;
   try {
     fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.writeFileSync(tmp, JSON.stringify({ version: 1, entries }), 'utf8');
+    fs.writeFileSync(tmp, JSON.stringify({ version: 2, entries, checkpoints: Object.fromEntries(watchCheckpoints) }), 'utf8');
     fs.renameSync(tmp, file);
   } catch (err) {
     console.error('[watch] save seen failed', err.message);
@@ -344,20 +330,20 @@ function saveWatchSeenSoon() {
   }, 1200);
 }
 
-function isNewWatchFile(filePath, mtime) {
+function isNewWatchFile(filePath, stat) {
   const seen = loadWatchSeen();
   const key = String(filePath).toLowerCase();
   const prev = seen.get(key);
   if (prev === undefined) return true;
   // 同名文件被替换（大小/时间变化）时当作新文件
-  return Math.abs(Number(prev) - Number(mtime)) > 1500;
+  return prev.mtime !== stat.mtimeMs || (prev.size !== undefined && prev.size !== stat.size);
 }
 
-function markWatchFile(filePath, mtime) {
+function markWatchFile(filePath, stat) {
   const seen = loadWatchSeen();
   const key = String(filePath).toLowerCase();
   seen.delete(key);
-  seen.set(key, Number(mtime));
+  seen.set(key, {mtime:stat.mtimeMs, size:stat.size});
   while (seen.size > WATCH_SEEN_MAX) seen.delete(seen.keys().next().value);
   saveWatchSeenSoon();
 }
@@ -553,10 +539,10 @@ function registerIpc() {
   ipcMain.handle('dialog:folder', async (_e, opts = {}) => {
     const r = await dialog.showOpenDialog(mainWindow, {
       title: opts.title || '选择文件夹',
-      properties: ['openDirectory', 'createDirectory'],
+      properties: opts.multi ? ['openDirectory', 'multiSelections'] : ['openDirectory', 'createDirectory'],
       defaultPath: opts.defaultPath || undefined,
     });
-    return r.canceled ? null : r.filePaths[0];
+    return r.canceled ? null : opts.multi ? r.filePaths : r.filePaths[0];
   });
 
   ipcMain.handle('dialog:files', async (_e, opts = {}) => {
@@ -708,30 +694,8 @@ function registerIpc() {
   ipcMain.handle('receive:start', async (_e, port, config) => startReceive(port, config));
   ipcMain.handle('receive:stop', () => stopReceive());
 
-  ipcMain.handle('watch:start', (_e, dir) => { startWatcher(dir); return { ok: true, dir }; });
-  ipcMain.handle('watch:stop', () => { stopWatcher(); return { ok: true }; });
-  ipcMain.handle('watch:scan', async () => {
-    const state = readState();
-    if (!state.settings.watchDir) return [];
-    try {
-      const entries = await fs.promises.readdir(state.settings.watchDir, { withFileTypes: true });
-      const out = [];
-      for (const ent of entries) {
-        if (!ent.isFile() || ent.name.startsWith('.')) continue;
-        const ext = path.extname(ent.name).toLowerCase();
-        if (!SUPPORTED_EXT.has(ext)) continue;
-        const filePath = path.join(state.settings.watchDir, ent.name);
-        let stat;
-        try { stat = await fs.promises.stat(filePath); } catch { continue; }
-        if (!isNewWatchFile(filePath, stat.mtimeMs)) continue;
-        const info = await statFile(filePath);
-        markWatchFile(filePath, stat.mtimeMs);
-        out.push(info);
-        if (out.length >= 200) break;
-      }
-      return out;
-    } catch (err) { return []; }
-  });
+  ipcMain.handle('watch:start', (_e, dirs) => startWatcher(dirs));
+  ipcMain.handle('watch:stop', () => stopWatcher());
 
   // 主窗口是客户和累计金额的唯一持久化来源。独立窗口初始化时主动请求最新快照，
   // 避免读到防抖保存前的旧顾客或旧金额。
