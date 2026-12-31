@@ -1,3 +1,4 @@
+import { useFileHashes } from './lib/useFileHashes.js';
 import {APP_VERSION} from './lib/constants.js';
 import {stackScheme,schemeLocked,repriceStack} from './lib/stackScheme.js';
 import { matchesDelivery } from './lib/delivery.js';
@@ -11,7 +12,7 @@ import {
 import { activeAccent, themeStyle } from './lib/appearance.js';
 import { addPhoneOrder } from './lib/receive.js';
 import { TitleBar, Header, Toolbar, Sidebar } from './components/Chrome.jsx';
-import { availableTitle, restoreOrder, planCloseAll, closeAll, undoCloseAll, freshWorkbenchFiles, sharedFileCount, duplicateHints, watchTarget, changeCustomer, clearedQuick } from './lib/workbench.js';
+import { availableTitle, restoreOrder, planCloseAll, closeAll, undoCloseAll, freshWorkbenchFiles, sharedFileCount, duplicateIndex, watchTarget, changeCustomer, clearedQuick } from './lib/workbench.js';
 import { CustomerDialog } from './components/CustomerDialog.jsx';
 import { StackCard, StackContextMenu, OrderList } from './components/StackCard.jsx';
 import { QuickPanel } from './components/QuickPanel.jsx';
@@ -402,7 +403,10 @@ export function MainApp() {
     return [...ordered, ...rest].slice(0, 12);
   }, [state?.slots, items]);
 
-  const duplicateByStack = useMemo(() => duplicateHints(state?.stacks || []), [state?.stacks]);
+  const highlight = !!state?.settings.duplicateHighlight;
+  const hashes = useFileHashes(state?.stacks,highlight);
+  const duplicates = useMemo(() => duplicateIndex(highlight ? state.stacks : [],hashes),[highlight,state?.stacks,hashes]);
+  const detailDuplicates = useMemo(() => duplicates.details(detailId),[duplicates,detailId]);
 
   const detailStack = useMemo(() => state?.stacks?.find((s) => s.id === detailId) || null, [state?.stacks, detailId]);
   const defaultPrinter = printers.find((p) => p.isDefault) || (!listConfig ? printers[0] : null);
@@ -1679,7 +1683,7 @@ export function MainApp() {
                     onPaid={markPaid} onArchive={stack.archived ? restoreStack : archiveStack}
                     onSelect={setSelectedStackId}
                     onOpen={setDetailId}
-                    duplicate={state.settings.duplicateHighlight && duplicateByStack.get(stack.id)}
+                    duplicate={state.settings.duplicateHighlight && duplicates.hints.get(stack.id)}
                     onContextMenu={onContextMenu}
                     onDropFiles={(files, id) => {
                       const paths = Array.from(files).map((f) => window.cloudPrint.getPathForFile(f)).filter(Boolean);
@@ -1742,7 +1746,7 @@ export function MainApp() {
 
       {detailStack ? (
         <StackDetail
-          key={detailStack.id}
+          key={detailStack.id} duplicates={detailDuplicates} hashes={hashes}
           stack={detailStack} {...schemeProps(detailStack)} items={ratesFor(detailStack)} printers={printers} settings={state.settings}
           onClose={() => setDetailId(null)}
           onPrint={(files, item, opts) => printFiles(files, item, { ...opts, reviewed: true }, detailStack)}

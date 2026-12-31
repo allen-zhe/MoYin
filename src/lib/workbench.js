@@ -147,23 +147,58 @@ export function sharedFileCount(stacks, files, targetId) {
   return total - keys.size;
 }
 
-// 以堆叠为单位统计，两个不同目录下的同名文件与同一路径分开提示。
-export function duplicateHints(stacks) {
-  const first = new Map();
-  const hints = new Map();
-  for (const s of stacks) {
-    if (s.archived) continue;
-    for (const f of s.files || []) {
-      const name = String(f.name || '').toLowerCase();
-      for (const [key, label] of [['p:' + pathKey(f), '重复'], ['n:' + name, '同名']]) {
-        if (key.length === 2) continue;
-        const other = first.get(key);
-        if (!other) first.set(key, s.id);
-        else if (other !== s.id) {
-          for (const id of [other, s.id]) if (label === '重复' || !hints.has(id)) hints.set(id, label);
-        }
-      }
+// Index each file once. Build peer descriptions only for the open stack.
+export function duplicateIndex(stacks, hashes = new Map()) {
+  const buckets = new Map(), entries = [], hints = new Map();
+  for (const stack of stacks) {
+    if (stack.archived) continue;
+    for (const file of stack.files || []) {
+      const row = {stack,file,groups:[]};
+      entries.push(row);
+      const values = [pathKey(file), hashes.get(file.path), String(file.name || '').normalize('NFC').toLowerCase()];
+      values.forEach((value,kind) => {
+        if (!value) return;
+        const key = kind + ':' + value;
+        if (!buckets.has(key)) buckets.set(key, []);
+        const group = buckets.get(key);
+        group.push(row);
+        row.groups[kind] = group;
+      });
     }
   }
-  return hints;
+  for (const row of entries) {
+    const kind = row.groups.findIndex(group => group?.length > 1);
+    if (kind < 0) continue;
+    const id = row.stack.id;
+    if (kind < 2 || !hints.has(id)) hints.set(id,kind < 2 ? '重复' : '同名');
+  }
+  function details(stackId) {
+    const result = new Map();
+    if (!hints.has(stackId)) return result;
+    for (const row of entries) {
+      if (row.stack.id !== stackId) continue;
+      const peers = new Map();
+      row.groups.forEach((group,kind) => {
+        for (const other of group) {
+          if (other === row || peers.has(other)) continue;
+          const same = other.stack.id === stackId;
+          const label = ['路径重复','内容重复','同名待核对'][kind];
+          const where = same ? '本堆叠' : '「' + other.stack.title + '」';
+          peers.set(other, {kind,label,where,same,name:other.file.name});
+        }
+      });
+      if (!peers.size) continue;
+      const matches = [...peers.values()].sort((a,b)=>a.kind-b.kind || Number(a.same)-Number(b.same));
+      const first = matches[0];
+      const text = first.same ? '本堆叠另有一份' : (first.kind === 2 ? '见' : '也在') + first.where;
+      const title = matches.map(m=>m.label+' · '+m.where+' · '+m.name).join('\n');
+      result.set(row.file.id, {...first,text,title,more:matches.length-1});
+    }
+    return result;
+  }
+  return {hints,details};
+}
+
+export function duplicateHints(stacks, hashes) {
+  return duplicateIndex(stacks, hashes).hints;
 }

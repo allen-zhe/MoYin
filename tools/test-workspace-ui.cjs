@@ -67,6 +67,15 @@ async function run() {
       payment:printed?(i===4?'paid':'unpaid'):'none',frozenAmount:printed?12.5:null,
       files:[{id:'f'+i,path:String(i),name:(i>=6?'归档-':'')+names[i%6]+'.pdf',ext:'pdf',pages:1,printed:printed?1:0}]};
   });
+  if(process.argv.includes('--drop')){
+    state.stacks[0].files.push(
+      {...state.stacks[1].files[0],id:'shared'},
+      {...state.stacks[2].files[0],id:'same-name',path:'8'},
+      {...state.stacks[4].files[0],id:'separate',path:'9',name:'新文件.pdf',printed:0}
+    );
+    state.stacks[0].files[2].localCopies=3;
+    state.stacks[5].files[0].name='更名副本.pdf';
+  }
   if(process.argv.includes('--rates')){
     state.stacks[0].files[0].convertError='未找到内置 Office 转换组件';
     state.stacks[0].itemId=state.schemes[0].items[0].id;
@@ -122,6 +131,7 @@ async function run() {
       },
       printImages:async j=>{if(j.manualSide){window.lastRoute=[j.pageSize,j.color,j.deviceName];window.sent.push([j.manualSide,j.copies,j.duplex,j.pdfPages?.length]);return {ok:true,printer:j.deviceName}}window.sent.push([j.deviceName,j.copies,j.color]);return {ok:true,printer:j.deviceName}},
       printHtml:async j=>{window.sent.push([j.deviceName,j.copies,j.color,j.html.includes('采购合同')]);return {ok:true,printer:j.deviceName}},
+      hashFiles:async paths=>paths.map(p=>p==='5'?'0':p),
       discoverWatchFolders:async()=>[{label:'微信 · 4.x',dir:'D:/demo/xwechat_files/user/msg/file'},{label:'QQ · NT',dir:'E:/demo/nt_qq/nt_data/File'}],
       pickFolder:async opts=>opts.multi?['D:/demo/xwechat_files','D:/demo/xwechat_files/user','E:/print','E:/work']:null,
       startWatch:async dirs=>{window.monitored=dirs;dirs.forEach(dir=>window.reportWatch({dir,message:'监听中'}))},
@@ -153,6 +163,45 @@ async function run() {
   await win.loadFile(preview);
   for(let i=0;i<60&&!await js("document.querySelectorAll('.stack-preview img').length===6");i++)await delay(100);
   await wc.insertCSS('* { transition-duration:0s !important; }');
+  if(process.argv.includes('--drop')){
+    await js("document.querySelector('.stack-card').dispatchEvent(new MouseEvent('dblclick',{bubbles:true}))");
+    await delay(350);
+    assert.deepEqual(await js("Array.from(document.querySelectorAll('.duplicate-note b'),e=>e.textContent)"),['内容重复','路径重复','同名待核对']);
+    await click('.detail-file:nth-child(3)');
+    await click('.detail-file:nth-child(4)');
+    await snap('duplicates');
+    async function drop(i,j){
+      await js("window.dt=new DataTransfer();window.sendDrag=(el,name)=>el.dispatchEvent(new DragEvent(name,{bubbles:true,cancelable:true,dataTransfer:window.dt}));window.from=document.querySelectorAll('.detail-file')["+i+"];window.to=document.querySelectorAll('.detail-item')["+j+"];window.sendDrag(window.from,'dragstart');window.sendDrag(window.to,'dragover')");
+      await delay(150);
+      assert.ok(await js("!!document.querySelector('.print-target-note')"));
+      if(i===0)await snap('drag-print');
+      await js("window.sendDrag(window.to,'drop');window.sendDrag(window.from,'dragend')");
+      await delay(1900);
+    }
+    await drop(0,1);
+    assert.deepEqual(await js("window.saved.tasks[0].files"),['品牌视觉提案.pdf','采购合同.pdf']);
+    assert.equal(await js("window.saved.tasks[0].itemName"),state.schemes[0].items[1].name);
+    assert.equal(await js("window.saved.tasks[0].state"),'done');
+    await drop(3,0);
+    assert.deepEqual(await js("window.saved.tasks[0].files"),['新文件.pdf']);
+    assert.equal(await js("window.saved.tasks[0].state"),'done');
+    assert.equal(await js("window.saved.tasks.length"),2);
+    await drop(2,1);
+    assert.ok(await js("document.querySelector('.spec-warning-list').textContent.includes('3 份')"));
+    assert.equal(await js("window.saved.tasks.length"),2);
+    await js("[...document.querySelectorAll('button')].find(b=>b.textContent==='返回修改').click()");
+    await delay(150);
+    assert.equal(await js("window.saved.tasks.length"),2);
+    await drop(2,1);
+    await js("[...document.querySelectorAll('button')].find(b=>b.textContent.includes('忽略并继续打印')).click()");
+    await delay(1800);
+    assert.deepEqual(await js("window.saved.tasks[0].files"),['自然观察手册.pdf']);
+    assert.equal(await js("window.saved.tasks[0].itemName"),state.schemes[0].items[1].name);
+    assert.equal(await js("window.saved.tasks.length"),3);
+    assert.deepEqual(errors,[]);
+    console.log('Duplicate badges, selected drop, unselected drop and target rate passed');
+    return;
+  }
   if(process.argv.includes('--rates')){
     const press=async label=>{
       await js("Array.from(document.querySelectorAll('button')).find(b=>b.textContent.trim()==="+JSON.stringify(label)+").click()");

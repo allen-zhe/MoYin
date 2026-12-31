@@ -23,6 +23,7 @@ contextBridge.exposeInMainWorld('cloudPrint', {
   openPrinterPreferences: (name, context) => ipcRenderer.invoke('printer:preferences', name, context || {}),
   pickFolder: (opts) => ipcRenderer.invoke('dialog:folder', opts || {}),
   pickFiles: (opts) => ipcRenderer.invoke('dialog:files', opts || {}),
+  hashFiles: (paths) => ipcRenderer.invoke('files:hash', paths),
   statFiles: (paths) => ipcRenderer.invoke('files:stat', paths),
   checkOffice: () => ipcRenderer.invoke('office:check'),
   convertOffice: (path) => ipcRenderer.invoke('office:convert', path),

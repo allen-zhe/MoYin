@@ -1,6 +1,6 @@
 import { APP_VERSION } from '../lib/constants.js';
 import { fulfillment } from '../lib/delivery.js';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, useRef } from 'react';
 import {
   X, Printer, FolderOpen, Tags, Tag, ChevronDown, FileText, Check, Scissors, LayoutGrid, GripVertical,
   Trash2, Plus, Minus, Layers3, ListOrdered, SlidersHorizontal, Info,
@@ -18,7 +18,7 @@ import {
 } from '../lib/specs.js';
 
 export function StackDetail({
-  stack, schemes=[], schemeId, schemeDisabled, onScheme, items, printers, settings, onPlan, onFileConfig, onClose, onPrint, onPrintLabel, onUpdateStack,
+  stack, duplicates, hashes, schemes=[], schemeId, schemeDisabled, onScheme, items, printers, settings, onPlan, onFileConfig, onClose, onPrint, onPrintLabel, onUpdateStack,
   onUpdateItem, onReveal, onRemoveFile, onAddFiles, onArchive, onCustomer, onDelivery, onOpenQueue, onOpenPreferences, onOpenImposition, onDropPaths, onReorderItems, onReorderFiles, onMarkPaid, notify,
 }) {
   const order = stack.receiveOrder;
@@ -38,6 +38,12 @@ export function StackDetail({
     return match?.id || stack.itemId || items[0]?.id || '';
   });
   const [manual,setManual]=useState(null);
+  const drag = useRef(null);
+  const [dropTarget,setDropTarget] = useState(null);
+  function endDrag() {
+    drag.current = null;
+    setDropTarget(null);
+  }
   const [specWarning, setSpecWarning] = useState(null);
   const [copies, setCopies] = useState(() => initialPhonePrint?.copies || 1);
   const [collate, setCollate] = useState(() => initialPhonePrint?.collate ?? true);
@@ -116,35 +122,69 @@ export function StackDetail({
     if (!allSelected && next.size) autoAdjustForSelection(next);
   };
 
-  const doPrint = () => {
-    const printOptions = normalizePrintOptions(copies, collate);
-    onPrint?.(selectedFiles, item, {
-      copies: printOptions.copies, pageRange, skipBlank: !!stack.skipBlank, mergePrint, collate: printOptions.collate,
-    });
-  };
-  const handlePrint = () => {
-    if (rangeError) return notify?.(rangeError, 'error');
-    if (!selectedFiles.length) return notify?.('请先选择要打印的文件', 'warn');
+  // Use the actual drop target, not React's previous selection. A pending warning
+  // keeps this exact batch, even when new files arrive while it is open.
+  function submit(batch) {
+    const files = batch.ids.map(id => stack.files.find(f => f.id === id));
+    const target = items.find(i => i.id === batch.targetId);
+    if (!target || files.some(f => !f)) return notify('文件或档位已变化，请重新选择','warn');
+    onPrint?.(files,target,batch.options);
+  }
+  function handlePrint(files=selectedFiles, target=item, dropped=false) {
+    if (!files.length || !target) return notify('请选择文件和打印档位','warn');
+    const check = validateItem(target,printers);
+    if (!check.ok) return notify(check.error,'error');
+    if (pageRange.trim()) {
+      try { for (const f of files) parsePageRange(pageRange,filePages(f)); }
+      catch (err) { return notify(err.message,'error'); }
+    }
+    const options = {...normalizePrintOptions(copies,collate),pageRange,skipBlank:!!stack.skipBlank,
+      mergePrint:mergeOverride ?? shouldMergePrint(files)};
+    const batch = {ids:files.map(f=>f.id),targetId:target.id,options};
     const mismatches = [];
-    for (const file of selectedFiles) {
-      if (fileMatchesItem(file, item) === false) {
-        mismatches.push({ type: 'spec', file, requested: requestedSpecOf(file) });
-      }
-      const requestedPrint = requestedPrintOf(file);
-      if (requestedPrint && !printRequestMatches(requestedPrint, copies, collate)) {
-        mismatches.push({ type: 'print', file, requested: requestedPrint });
+    for (const file of files) {
+      if (fileMatchesItem(file,target) === false)
+        mismatches.push({type:'spec',file,requested:requestedSpecOf(file)});
+      const request = requestedPrintOf(file);
+      if (request && !printRequestMatches(request,copies,collate))
+        mismatches.push({type:'print',file,requested:request});
+      if (dropped && ((file.configId && file.configId !== target.id) ||
+          (file.localCopies && Number(file.localCopies) !== options.copies))) {
+        const preset=items.find(i=>i.id===file.configId);
+        mismatches.push({type:'local',file,requested:[file.configId && (preset?.name || '原档位已移除'),
+          file.localCopies && file.localCopies+' 份'].filter(Boolean).join(' · ')});
       }
     }
     if (mismatches.length) {
-      setSpecWarning({ mismatches, currentSpec: itemSpecOf(item), currentPrint: normalizePrintOptions(copies, collate) });
+      setSpecWarning({mismatches,batch,currentSpec:itemSpecOf(target),currentPrint:options,targetName:target.name});
       return;
     }
-    doPrint();
-  };
+    submit(batch);
+  }
+  function dragOverItem(e,cfg) {
+    if (!drag.current || !e.dataTransfer.types.includes('application/x-moprint-file')) return;
+    e.preventDefault();
+    e.stopPropagation();
+    e.dataTransfer.dropEffect='copy';
+    setDropTarget(cfg.id);
+  }
+  function dropFiles(e,cfg) {
+    const batch=drag.current;
+    if (!batch) return;
+    e.preventDefault();
+    e.stopPropagation();
+    endDrag();
+    if (batch.from!==e.dataTransfer.getData('application/x-moprint-file') || batch.scheme!==schemeId) return;
+    const files=printable.filter(f=>batch.ids.has(f.id));
+    if (!files.length) return notify('封面不参与正文拖放打印','warn');
+    if (files.length!==batch.ids.size) return notify('文件已变化，请重新拖动','warn');
+    setItemId(cfg.id);
+    handlePrint(files,cfg,true);
+  }
 
   return (
     <>
-      <div className="detail-overlay">
+      <div className="detail-overlay" onDragEnd={endDrag}>
         <div className="detail-modal" role="dialog" aria-modal="true" aria-label={`${stack.title} 文件详情`}>
         <header className="detail-head">
           <div className="detail-title-wrap">
@@ -213,7 +253,10 @@ export function StackDetail({
           {items.map((cfg, idx) => (
             <div
               key={cfg.id}
-              className={`detail-item ${cfg.id === item?.id ? 'active' : ''}`}
+              className={`detail-item ${cfg.id === item?.id ? 'active' : ''} ${dropTarget === cfg.id ? 'print-target' : ''}`}
+              onDragOverCapture={e=>dragOverItem(e,cfg)}
+              onDropCapture={e=>dropFiles(e,cfg)}
+              onDragLeave={e=>{if(!e.currentTarget.contains(e.relatedTarget))setDropTarget(id=>id===cfg.id?null:id)}}
               role="button"
               tabIndex={0}
               onClick={() => setItemId(cfg.id)}
@@ -225,6 +268,10 @@ export function StackDetail({
                 if (from) onReorderItems?.(from, cfg.id);
               }}
             >
+              {dropTarget===cfg.id && drag.current && <span className="print-target-note">
+                {drag.current.ids.size ? (validateItem(cfg,printers).ok ?
+                  '松开打印 '+drag.current.ids.size+' 个文件 · 各 '+copies+' 份' : '此档位不可用') : '封面不参与正文打印'}
+              </span>}
               <span className="detail-item-no">{idx + 1}</span>
               <span className="detail-item-name">{cfg.name}</span>
               <button
@@ -289,7 +336,9 @@ export function StackDetail({
                 </button>
               ))}
             </div>
-          ) : <span>拖动文件可复制到外部，多选可一起拖出；拖动卡片可调整打印顺序</span>}
+          ) : <span>勾选后拖到上方档位打印 · 拖未勾选的只打印该文件 · 拖到其他文件可排序</span>}
+          {settings.duplicateHighlight && !stack.archived && stack.files.some(f=>f.path&&!hashes?.has(f.path)) &&
+            <span role="status">正在核对文件内容…</span>}
           <span className="detail-file-count">已选 {selectedFiles.length} / {stack.files?.length || 0}</span>
         </div>
 
@@ -306,6 +355,7 @@ export function StackDetail({
             <div className="detail-file-grid" style={{ '--thumb-scale': zoom }}>
               {stack.files.map((file) => {
                 const picked = selected.has(file.id);
+                const duplicate = duplicates?.get(file.id);
                 const planned=jobs.find(j=>j.file.id===file.id);
                 const match = picked ? fileMatchesItem(file, usePlan ? planned?.item : item) : null;
                 const requested = requestedSpecOf(file);
@@ -314,15 +364,19 @@ export function StackDetail({
                 return (
                 <div
                   key={file.id}
-                  className={`detail-file ${picked ? 'selected' : ''} ${specClass}`}
+                  className={`detail-file ${picked ? 'selected' : ''} ${specClass} ${duplicate ? duplicate.kind===2 ? 'same-name' : 'is-duplicate' : ''}`}
                   onClick={() => toggleFile(file.id)}
                   draggable
                   onDragStart={(e) => {
+                    const batch=file.role==='cover'?[]:picked?printable.filter(f=>selected.has(f.id)):[file];
+                    drag.current={from:file.id,scheme:schemeId,ids:new Set(batch.map(f=>f.id))};
                     e.dataTransfer.setData('application/x-moprint-file', file.id);
-                    e.dataTransfer.effectAllowed = 'move';
+                    e.dataTransfer.effectAllowed = 'copyMove';
                   }}
+                  onDragEnd={endDrag}
                   onDragOver={(e) => {
                     if (e.dataTransfer.types.includes('application/x-moprint-file')) {
+                      e.stopPropagation();
                       e.preventDefault();
                       e.dataTransfer.dropEffect = 'move';
                     }
@@ -332,6 +386,7 @@ export function StackDetail({
                     if (!from || !onReorderFiles) return;
                     e.preventDefault();
                     e.stopPropagation();
+                    endDrag();
                     onReorderFiles(stack.id, from, file.id);
                   }}
                   onContextMenu={(e) => {
@@ -355,6 +410,10 @@ export function StackDetail({
                       <Trash2 size={14} />
                     </button>
                   </div>
+                  {duplicate && <div className="duplicate-note" title={duplicate.title}>
+                    <b>{duplicate.label}</b>
+                    <span>{duplicate.text}{duplicate.more>0?' 等 '+(duplicate.more+1)+' 处':''}</span>
+                  </div>}
                   <div className="detail-thumb-wrap">
                     <FileThumb file={file} width={440} />
                     {Number(file.printed) > 0 ? <span className="file-print-stamp">已打印 {file.printed} 份</span> : null}
@@ -368,6 +427,8 @@ export function StackDetail({
                     {planned?.error && <small>{planned.error}</small>}
                   </div>}
                   <div className="detail-file-meta">
+                    {settings.duplicateHighlight && hashes?.get(file.path)===null &&
+                      <span title="无法读取文件，仍会按路径和文件名检查">未核对内容</span>}
                     <span>{formatBytes(file.size)}</span>
                     <span>{(file.pages || 1)} 页</span>
                     <span>{formatDate(file.addedAt || stack.createdAt, false)}</span>
@@ -433,7 +494,7 @@ export function StackDetail({
                 </div>
               </label>
               {usePlan && <button type="button" className="primary-print-btn plan-print" disabled={!jobs.length || !!rangeError} onClick={()=>onPlan(selectedFiles,item,pageRange)}>按文件配置一键打印</button>}
-              <button type="button" className="primary-print-btn" onClick={handlePrint} disabled={!selectedFiles.length}>
+              <button type="button" className="primary-print-btn" onClick={()=>handlePrint()} disabled={!selectedFiles.length}>
                 <Printer size={17} />
                 {manualMode(item)?'手动双面打印':usePlan?'统一档位打印':'打印所选 '+(selectedFiles.length || '')+' 个'}
               </button>
@@ -451,7 +512,7 @@ export function StackDetail({
             }}><Printer size={14}/> 手动双面</button>
             <button type="button" className="tool-chip" onClick={() => onOpenImposition?.(selectedFiles, 'long')}><Scissors size={14} /> 长图分割</button>
             <button type="button" className="tool-chip" disabled={!selectedFiles.length} onClick={() => onOpenImposition?.(selectedFiles, 'split')}><LayoutGrid size={14} /> 文件拼版</button>
-            <span className="detail-foot-note"><Info size={13} /> 双击文件可打开；拖动文件可加入其他堆叠</span>
+            <span className="detail-foot-note"><Info size={13} /> 双击打开文件 · 拖到上方档位打印</span>
           </div>
         </footer>
         {fileCtx ? (
@@ -485,13 +546,13 @@ export function StackDetail({
           open
           onClose={() => setSpecWarning(null)}
           closeOnOverlay={false}
-          title="手机选项与电脑设置不一致"
-          subtitle="手机选择的规格或打印份数与电脑当前设置不同"
+          title="请确认打印设置"
+          subtitle={specWarning.targetName+" · "+specWarning.batch.ids.length+" 个文件 · 各 "+specWarning.currentPrint.copies+" 份"}
           size="md"
           footer={(
             <>
               <Button variant="ghost" size="sm" onClick={() => setSpecWarning(null)}>返回修改</Button>
-              <Button variant="primary" size="sm" icon={Printer} onClick={() => { setSpecWarning(null); doPrint(); }}>
+              <Button variant="primary" size="sm" icon={Printer} onClick={() => { setSpecWarning(null); submit(specWarning.batch); }}>
                 忽略并继续打印
               </Button>
             </>
@@ -501,7 +562,7 @@ export function StackDetail({
             {specWarning.mismatches.map(({ type, file, requested }, index) => (
               <div className="spec-warning-row" key={`${file.id}_${type}_${index}`}>
                 <b>{file.name}</b>
-                {type === 'spec' ? (
+                {type === 'local' ? <span>文件单独设置：{requested}</span> : type === 'spec' ? (
                   <>
                     <span>手机选择：{specText(requested)}</span>
                     <span>当前电脑：{specText(specWarning.currentSpec)}</span>

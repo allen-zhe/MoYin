@@ -241,6 +241,13 @@ input, textarea { user-select: text; }
 .detail-file.selected { border-color: var(--accent); box-shadow: 0 0 0 2px rgba(74,143,82,.1); }
 .detail-file.spec-ok { border-color: var(--accent-line); }
 .detail-file.spec-bad { border-color: #e5a29a; box-shadow: 0 0 0 2px rgba(211,74,61,.08); }
+.detail-file.is-duplicate:not(.spec-bad) { border-color:#e97b16; box-shadow:0 0 0 1px #e97b16; }
+.detail-file.same-name:not(.spec-bad) { border-color:#dca447; border-style:dashed; }
+.duplicate-note { background:#fff0dc; color:#934009; border-radius:7px; padding:5px 7px; font-size:11px; display:flex; flex-wrap:wrap; gap:2px 6px; }
+.duplicate-note span { min-width:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+.same-name .duplicate-note { color:#805000; background:#fff6d8; }
+.detail-item.print-target { outline:2px solid var(--accent); background:var(--accent-light); }
+.print-target-note { position:absolute; inset:auto 3px 3px; padding:6px 3px; border-radius:6px; background:var(--accent); color:white; font-size:11px; font-weight:600; text-align:center; pointer-events:none; z-index:2; }
 .detail-file-top { display: flex; align-items: center; gap: 5px; min-width: 0; }
 .check-dot { width: 15px; height: 15px; border: 1px solid #d6dce7; border-radius: 5px; background: #fff; display: grid; place-items: center; color: #fff; flex: none; }
 .check-dot.on { background: var(--accent); border-color: var(--accent); }

@@ -254,7 +254,7 @@ export function AppSettings({ open, schemes=[], settings, receive, initialAnchor
                 </div>
               </Row>
               <h4>堆叠显示</h4>
-              <Row label="重复文件标红" hint="仅检查工作台中的相同路径或同名文件，忽略已归档订单"><Toggle checked={settings.duplicateHighlight} onChange={(v) => update({ duplicateHighlight: v })} label="重复文件标红" /></Row>
+              <Row label="重复文件提醒" hint="在本机比对工作台文件的内容、路径和文件名，归档订单不参与"><Toggle checked={settings.duplicateHighlight} onChange={(v) => update({ duplicateHighlight: v })} label="重复文件提醒" /></Row>
               <h4>图片与拼版</h4>
               <Row label={settings.pdfAsImage ? '图片与 PDF 渲染分辨率' : '图片与拼版渲染分辨率'} hint="仅影响图片、拼版和位图输出，不改变打印机属性。">
                 <Select value={String(settings.pdfDpi || 300)} onChange={(e) => update({ pdfDpi: e.target.value === 'auto' ? 'auto' : Number(e.target.value) })} className="quality-select">

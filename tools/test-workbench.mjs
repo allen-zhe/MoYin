@@ -9,7 +9,7 @@ import { build } from 'esbuild';
 const bundle = await build({
   entryPoints: ['src/lib/workbench.js'], platform: 'node', format: 'esm', bundle: true, write: false,
 });
-const { freshWorkbenchFiles, watchTarget, duplicateHints, sharedFileCount, planCloseAll, closeAll, undoCloseAll, availableTitle, restoreOrder, canAppendWatch, changeCustomer, customerFields, clearedQuick } =
+const { freshWorkbenchFiles, watchTarget, duplicateHints, duplicateIndex, sharedFileCount, planCloseAll, closeAll, undoCloseAll, availableTitle, restoreOrder, canAppendWatch, changeCustomer, customerFields, clearedQuick } =
   await import('data:text/javascript;base64,' + Buffer.from(bundle.outputFiles[0].contents).toString('base64'));
 
 const archived = { id: 'old', title: '堆叠1', archived: true, folder: 'old', frozenAmount: 7, settledAmount: 3 };
@@ -99,7 +99,18 @@ try {
   assert.equal(sharedFileCount([a,b],[same,other],b.id),1);
   assert.equal(duplicateHints([a,b]).get(a.id),'重复');
   assert.equal(duplicateHints([a,{...b,files:[other]}]).get(b.id),'同名');
-  assert.equal(duplicateHints([{...a,archived:true},b]).size,0);
+  assert.equal(duplicateHints([{...a,archived:true},{...b,files:[same]}]).size,0);
+  assert.equal(duplicateHints([b]).get(b.id),'同名','同堆叠同名副本也提示');
+  const renamed={id:'copy',name:'renamed.pdf',path:'D:/copy.pdf'};
+  const c={id:'c',title:'另一单',files:[renamed]};
+  const hashes=new Map([[f.path,'one'],[renamed.path,'one'],[other.path,'two']]);
+  const index=duplicateIndex([a,{...b,files:[other]},c],hashes);
+  assert.equal(index.hints.get(a.id),'重复');
+  assert.equal(index.details(a.id).get(f.id).label,'内容重复');
+  assert.match(index.details(a.id).get(f.id).text,/另一单/);
+  assert.equal(index.details(b.id).get(other.id).label,'同名待核对');
+  assert.equal(duplicateIndex([{...a,files:[f,renamed]}],hashes).details(a.id).get(f.id).same,true);
+  assert.equal(duplicateIndex([a,{...c,archived:true}],hashes).hints.size,0);
   const older = {...watch,id:'older',title:'自动整理 1',createdAt:50};
   const newer = {...watch,id:'newer',title:'自动整理 2',createdAt:75};
   assert.equal(watchTarget([newer,older],[],101),newer);

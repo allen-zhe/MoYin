@@ -557,6 +557,11 @@ function registerIpc() {
     return r.canceled ? [] : r.filePaths;
   });
 
+  ipcMain.handle('files:hash', async (event, paths) => {
+    if (event.sender !== mainWindow?.webContents || !Array.isArray(paths) || paths.length > 12) return [];
+    return require('./fileHashes').hashFiles(paths);
+  });
+
   ipcMain.handle('files:stat', async (_e, paths) => {
     const out = [];
     for (const p of Array.isArray(paths) ? paths : []) {
