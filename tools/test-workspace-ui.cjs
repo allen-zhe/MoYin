@@ -122,6 +122,7 @@ async function run() {
       },
       printImages:async j=>{if(j.manualSide){window.lastRoute=[j.pageSize,j.color,j.deviceName];window.sent.push([j.manualSide,j.copies,j.duplex,j.pdfPages?.length]);return {ok:true,printer:j.deviceName}}window.sent.push([j.deviceName,j.copies,j.color]);return {ok:true,printer:j.deviceName}},
       printHtml:async j=>{window.sent.push([j.deviceName,j.copies,j.color,j.html.includes('采购合同')]);return {ok:true,printer:j.deviceName}},
+      discoverWatchFolders:async()=>[{label:'微信 · 4.x',dir:'D:/demo/xwechat_files/user/msg/file'},{label:'QQ · NT',dir:'E:/demo/nt_qq/nt_data/File'}],
       pickFolder:async opts=>opts.multi?['D:/demo/xwechat_files','D:/demo/xwechat_files/user','E:/print','E:/work']:null,
       startWatch:async dirs=>{window.monitored=dirs;dirs.forEach(dir=>window.reportWatch({dir,message:'监听中'}))},
       stopWatch:async()=>{window.monitored=[]},
@@ -626,6 +627,12 @@ async function run() {
     await delay(180);
   };
   await watchClick('监听文件夹');
+  await watchClick('查找接收文件夹');
+  assert.equal(await js('window.monitored.length'),0);
+  await watchClick('添加');
+  assert.equal(await js('window.monitored.length'),1);
+  await snap('chat-folders');
+  await watchClick('移除');
   await watchClick('添加文件夹');
   assert.equal(await js('window.monitored.length'),3);
   await snap('watch');

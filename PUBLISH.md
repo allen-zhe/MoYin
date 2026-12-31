@@ -2,9 +2,9 @@
 
 当前发布包位于 `release/`：
 
-- `墨印-1.5.24-安装版.exe`
-- `墨印-1.5.24-便携版.exe`
-- `MoYin-1.5.24-Source.zip`
+- `墨印-1.5.25-安装版.exe`
+- `墨印-1.5.25-便携版.exe`
+- `MoYin-1.5.25-Source.zip`
 
 ## 第一次发布
 
@@ -23,14 +23,14 @@ cd D:\Projects\MoYin
 
 git init -b main
 git add .
-git commit -m "墨印 MoPrint 1.5.24"
+git commit -m "墨印 MoPrint 1.5.25"
 gh repo create allen-zhe/MoYin --public --source=. --remote=origin --push
 
-gh release create v1.5.24 `
-  "release/墨印-1.5.24-安装版.exe" `
-  "release/墨印-1.5.24-便携版.exe" `
-  "release/MoYin-1.5.24-Source.zip" `
-  --title "墨印 MoPrint 1.5.24" `
+gh release create v1.5.25 `
+  "release/墨印-1.5.25-安装版.exe" `
+  "release/墨印-1.5.25-便携版.exe" `
+  "release/MoYin-1.5.25-Source.zip" `
+  --title "墨印 MoPrint 1.5.25" `
   --notes-file CHANGELOG.md
 ```
 
@@ -40,7 +40,7 @@ gh release create v1.5.24 `
 git add .
 git commit -m "描述本次改动"
 git push
-gh release create v1.5.24 "release/墨印-1.5.24-安装版.exe" "release/墨印-1.5.24-便携版.exe" "release/MoYin-1.5.24-Source.zip" --title "墨印 1.5.24" --notes-file CHANGELOG.md
+gh release create v1.5.25 "release/墨印-1.5.25-安装版.exe" "release/墨印-1.5.25-便携版.exe" "release/MoYin-1.5.25-Source.zip" --title "墨印 1.5.25" --notes-file CHANGELOG.md
 ```
 
 ## 注意

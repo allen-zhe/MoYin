@@ -1681,8 +1681,9 @@ namespace MoPrintInstaller
             _errorText = "";
             _errorOperation = "install";
             bool existed = Directory.Exists(_installPath);
-            _progressTotal = BuildInfo.InstalledBytes;
-            _progressIndeterminate = existed || _progressTotal <= 0;
+            // Existing bytes cannot measure how much of an upgrade has been written.
+            _progressTotal = existed ? 0 : BuildInfo.InstalledBytes;
+            _progressIndeterminate = true;
             _progress = 0.03;
             _statusText = existed ? "正在更新已有安装..." : "正在准备安装...";
             _installing = true;
@@ -1708,7 +1709,7 @@ namespace MoPrintInstaller
             _errorOperation = "uninstall";
             long initial = GetDirectoryBytes(_installPath);
             _progressTotal = initial;
-            _progressIndeterminate = initial <= 0;
+            _progressIndeterminate = true;
             _progress = 0.02;
             _statusText = "正在准备卸载...";
             _installing = true;
@@ -1738,9 +1739,26 @@ namespace MoPrintInstaller
                 ShowErrorFromThread("找不到安装程序文件。", uninstall);
                 return;
             }
+            if (elevate)
+            {
+                _statusText = "正在等待管理员授权...";
+                Invalidate();
+            }
             Thread thread = new Thread(delegate() { RunOperation(exePath, arguments, elevate, uninstall); });
             thread.IsBackground = true;
             thread.Start();
+        }
+
+        private void ShowRunningStatus(bool uninstall, long bytes)
+        {
+            _statusText = uninstall ? "正在移除程序文件..." :
+                (_progressTotal <= 0 ? "正在更新已有安装..." : "正在准备安装...");
+            _progressIndeterminate = _progressTotal <= 0 || bytes < 0 || (!uninstall && bytes == 0);
+            if (_progressIndeterminate) return;
+
+            double fraction = (double)bytes / _progressTotal;
+            _progress = Math.Max(0.01, Math.Min(0.97, uninstall ? 1.0 - fraction : fraction));
+            if (!uninstall) _statusText = "正在写入程序文件...";
         }
 
         private void RunOperation(string exePath, string arguments, bool elevate, bool uninstall)
@@ -1756,11 +1774,6 @@ namespace MoPrintInstaller
                 {
                     info.UseShellExecute = true;
                     info.Verb = "runas";
-                    UiThread(delegate
-                    {
-                        _statusText = "正在等待管理员授权...";
-                        Invalidate();
-                    });
                 }
                 else
                 {
@@ -1773,35 +1786,16 @@ namespace MoPrintInstaller
                     ShowErrorFromThread(uninstall ? "无法启动卸载程序。" : "无法启动安装程序。", uninstall);
                     return;
                 }
+                // runas returns here only after consent. Refresh even if no byte total is available.
+                UiThread(delegate { ShowRunningStatus(uninstall, -1); Invalidate(); });
                 while (!process.HasExited)
                 {
-                    long bytes = GetDirectoryBytes(_installPath);
-                    if (uninstall)
+                    if (_progressTotal > 0)
                     {
-                        if (!_progressIndeterminate && _progressTotal > 0)
-                        {
-                            double p = 1.0 - (double)bytes / (double)_progressTotal;
-                            p = Math.Max(0.01, Math.Min(0.97, p));
-                            UiThread(delegate
-                            {
-                                _progress = p;
-                                _statusText = "正在移除程序文件...";
-                                Invalidate();
-                            });
-                        }
+                        long bytes = GetDirectoryBytes(_installPath);
+                        UiThread(delegate { ShowRunningStatus(uninstall, bytes); Invalidate(); });
                     }
-                    else if (!_progressIndeterminate && _progressTotal > 0)
-                    {
-                        double p = (double)bytes / (double)_progressTotal;
-                        p = Math.Max(0.03, Math.Min(0.97, p));
-                        UiThread(delegate
-                        {
-                            _progress = p;
-                            _statusText = "正在写入程序文件...";
-                            Invalidate();
-                        });
-                    }
-                    Thread.Sleep(160);
+                    process.WaitForExit(160);
                 }
                 process.WaitForExit();
                 int code = process.ExitCode;

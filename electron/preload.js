@@ -44,6 +44,7 @@ contextBridge.exposeInMainWorld('cloudPrint', {
   validateReceiveTls: (config) => ipcRenderer.invoke('receive:validateTls', config),
   startReceive: (port, config) => ipcRenderer.invoke('receive:start', port, config),
   stopReceive: () => ipcRenderer.invoke('receive:stop'),
+  discoverWatchFolders: () => ipcRenderer.invoke('watch:discover'),
   startWatch: (dir) => ipcRenderer.invoke('watch:start', dir),
   stopWatch: () => ipcRenderer.invoke('watch:stop'),
   onWatchStatus: (cb) => on('watcher:status', cb),

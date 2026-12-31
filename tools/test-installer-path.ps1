@@ -42,3 +42,23 @@ Test-PathRule 'C:\Program Files\moprint' 'AllUsers' $true
 Test-PathRule 'C:\Windows\moprint' 'CurrentUser' $false
 
 Write-Host 'All installer path checks passed.'
+
+# Exercise the same state updates the installer runs after Process.Start.
+$running = $type.GetMethod('ShowRunningStatus', $flags)
+function Test-InstallerProgress([long]$total,[long]$bytes,[bool]$uninstall,[bool]$moving,[double]$fraction) {
+  $type.GetField('_progressTotal',$flags).SetValue($obj,$total)
+  $type.GetField('_statusText',$flags).SetValue($obj,'pending')
+  $running.Invoke($obj,@($uninstall,$bytes))
+  $message = $type.GetField('_statusText',$flags).GetValue($obj)
+  if (!$message -or $message -eq 'pending') { throw 'Stale authorization text' }
+  if ($type.GetField('_progressIndeterminate',$flags).GetValue($obj) -ne $moving) { throw 'Wrong progress mode' }
+  if (!$moving -and $type.GetField('_progress',$flags).GetValue($obj) -ne $fraction) { throw 'Wrong percentage' }
+  Write-Host $message
+}
+Test-InstallerProgress 0 -1 $false $true 0
+Test-InstallerProgress 100 -1 $false $true 0
+Test-InstallerProgress 100 0 $false $true 0
+Test-InstallerProgress 100 40 $false $false 0.4
+Test-InstallerProgress 100 112 $false $false 0.97
+Test-InstallerProgress 0 -1 $true $true 0
+Test-InstallerProgress 100 60 $true $false 0.4

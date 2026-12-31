@@ -113,7 +113,43 @@ function ReceiveTlsSettings({ config, onApply, receive }) {
   );
 }
 
-export function AppSettings({ open, schemes=[], settings, receive, initialAnchor, priceUnlocked, security, onOpenPrintSettings, onOpenSecurity, onRequireUnlock, onClose, onChange, watchDirs = [], watchStatus = {}, onPickDir, onPickReceiveDir, onOpenReceive, onOpenLabel, notify }) {
+function FindChatFolders({ dirs, onAdd }) {
+  const [results, setResults] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const key = dir => dir.toLowerCase().replaceAll('\\', '/').replace(/\/?$/, '/');
+  async function find() {
+    setBusy(true);
+    setFailed(false);
+    try {
+      setResults(await window.cloudPrint.discoverWatchFolders());
+    } catch {
+      setFailed(true);
+      setResults(null);
+    } finally { setBusy(false); }
+  }
+  return <>
+    <Row label="微信和 QQ" hint="只查找常用保存位置，点「添加」后才开始监听。">
+      <Button variant="ghost" size="sm" icon={FolderOpen} disabled={busy} onClick={find}>
+        {busy ? '正在查找…' : results ? '重新查找' : '查找接收文件夹'}
+      </Button>
+    </Row>
+    {failed && <p>查找失败，请手动添加接收文件夹。</p>}
+    {results && <>
+      {results.map(({dir,label}) => {
+        const covered = dirs.some(d => key(dir).startsWith(key(d)));
+        const overlap = dirs.some(d => key(d).startsWith(key(dir)));
+        return <Row key={dir} label={label} hint={<span style={{overflowWrap:'anywhere'}}>{dir}</span>}>
+          {covered ? '已添加' : overlap ? '已添加子目录' :
+            <Button size="sm" icon={Plus} onClick={()=>onAdd([dir])}>添加</Button>}
+        </Row>;
+      })}
+      <p className="settings-callout">{results.length ? '没找到需要的账号？' : '没找到接收文件夹。'}在微信或 QQ 里右键已下载的文件，选择「打开文件夹」，再用下方的「添加文件夹」选择该目录。按月存放的文件，请选月份的上一级。</p>
+    </>}
+  </>;
+}
+
+export function AppSettings({ open, schemes=[], settings, receive, initialAnchor, priceUnlocked, security, onOpenPrintSettings, onOpenSecurity, onRequireUnlock, onClose, onChange, watchDirs = [], watchStatus = {}, onPickDir, onAddWatchDirs, onPickReceiveDir, onOpenReceive, onOpenLabel, notify }) {
   const [officeResult,setOfficeResult] = useState('');
   const [anchor, setAnchor] = useState(initialAnchor || 'price');
   useEffect(() => {
@@ -152,10 +188,11 @@ export function AppSettings({ open, schemes=[], settings, receive, initialAnchor
               <Toggle checked={!!watchDirs.length && !settings.watchPaused} disabled={!watchDirs.length}
                 label="监听新文件" onChange={v=>update({watchPaused:!v})} />
             </Row>
+            <FindChatFolders dirs={watchDirs} onAdd={onAddWatchDirs} />
             <Row label={'已添加 ' + watchDirs.length + ' 个目录'} hint="可按住 Ctrl 多选，不同目录分别归堆。">
               <Button size="sm" icon={Plus} onClick={onPickDir}>添加文件夹</Button>
             </Row>
-            <p className="settings-callout">微信可选 xwechat_files，自动监听所有账号的 msg\file 和新月份，跳过缓存。仅收一个账号时，请选择该账号下的 msg\file。</p>
+            <p className="settings-callout">只接收已下载到电脑的文件。手动添加 xwechat_files 可监听所有微信账号，换月后无需重新设置。</p>
             {watchDirs.map(dir => <Row key={dir} label={<span style={{overflowWrap:'anywhere'}}>{dir}</span>}
               hint={settings.watchPaused ? '已暂停' : watchStatus[dir] || '正在准备…'}>
               <Button variant="ghost" size="sm" icon={Trash2} onClick={()=>{

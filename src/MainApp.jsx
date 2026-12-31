@@ -778,6 +778,10 @@ export function MainApp() {
       multi: true, title: '选择监听目录（可多选，微信请选择 xwechat_files 或账号下的 msg 文件夹中的 file）',
       defaultPath: watchDirs[0] || boot.paths?.documents,
     });
+    addWatchDirs(dirs);
+  }
+
+  function addWatchDirs(dirs) {
     if (!dirs?.length) return;
     const next = [...watchDirs];
     const key = dir => dir.toLowerCase().replaceAll('\\', '/').replace(/\/?$/, '/');
@@ -1830,7 +1834,7 @@ export function MainApp() {
           setDialog('print');
         }}
         onClose={() => { setDialog(null); setSettingsAnchor(null); }} onChange={updateSettings}
-        onPickDir={pickDirectory} watchDirs={watchDirs} watchStatus={watchStatus}
+        onPickDir={pickDirectory} onAddWatchDirs={addWatchDirs} watchDirs={watchDirs} watchStatus={watchStatus}
         onPickReceiveDir={pickReceiveDirectory}
         onOpenReceive={() => setDialog('receive')} onOpenLabel={() => setDialog('label')}
         notify={notify}

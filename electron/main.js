@@ -694,6 +694,11 @@ function registerIpc() {
   ipcMain.handle('receive:start', async (_e, port, config) => startReceive(port, config));
   ipcMain.handle('receive:stop', () => stopReceive());
 
+  ipcMain.handle('watch:discover', (event) => {
+    if (event.sender !== mainWindow?.webContents) return [];
+    const { discoverFolders, commonBases } = require('./discoverFolders');
+    return discoverFolders(commonBases(app.getPath('documents'), app.getPath('home'), app.getPath('appData')));
+  });
   ipcMain.handle('watch:start', (_e, dirs) => startWatcher(dirs));
   ipcMain.handle('watch:stop', () => stopWatcher());
 
